@@ -1,0 +1,2621 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="description" content="FitTrack - Sistema personal de entrenamiento físico y seguimiento de progreso de 6 meses con SQLite." />
+  <link rel="manifest" href="./manifest.json" />
+  <title>FitTrack | Entrenamiento y Progreso 6 Meses</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              950: '#090d16',
+              900: '#0f172a',
+              800: '#1e293b',
+              700: '#334155',
+              500: '#3b82f6',
+              400: '#60a5fa',
+              cyan: '#06b6d4'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- SQL.js (SQLite WASM) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+
+  <style>
+    body {
+      background-color: #090d16;
+      color: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(59, 130, 246, 0.18);
+    }
+    .tab-active {
+      color: #60a5fa;
+      border-bottom: 2px solid #3b82f6;
+      background: rgba(59, 130, 246, 0.1);
+    }
+  
+
+    /* ===== FitTrack UI refresh: presentación visual sin tocar la lógica ===== */
+    :root {
+      color-scheme: dark;
+      --ft-bg: #070b14;
+      --ft-panel: rgba(17, 25, 43, .88);
+      --ft-panel-2: #111c30;
+      --ft-line: rgba(115, 150, 210, .16);
+      --ft-blue: #4f8cff;
+      --ft-cyan: #22d3ee;
+      --ft-muted: #94a3b8;
+    }
+    html { background: var(--ft-bg); scroll-behavior: smooth; }
+    body {
+      background:
+        radial-gradient(ellipse at 12% -8%, rgba(37, 99, 235, .19), transparent 34rem),
+        radial-gradient(ellipse at 100% 28%, rgba(8, 145, 178, .08), transparent 30rem),
+        var(--ft-bg);
+      letter-spacing: .005em;
+    }
+    .glass-card {
+      background: linear-gradient(145deg, rgba(19, 29, 49, .96), rgba(12, 19, 34, .94));
+      border: 1px solid var(--ft-line);
+      border-radius: 1.15rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, .17), inset 0 1px 0 rgba(255,255,255,.025);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+    }
+    .glass-card:hover {
+      border-color: rgba(79, 140, 255, .30);
+      box-shadow: 0 16px 38px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255,255,255,.035);
+    }
+    header.glass-card {
+      border-radius: 0;
+      border-left: 0;
+      border-right: 0;
+      background: rgba(7, 12, 23, .88);
+      box-shadow: 0 8px 28px rgba(0,0,0,.16);
+    }
+    main { padding-top: 1.35rem !important; }
+    h1, h2, h3 { letter-spacing: -.025em; }
+    .view-section { animation: ft-enter .24s ease both; }
+    @keyframes ft-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    .tab-active {
+      color: #8bb8ff !important;
+      border-bottom: 2px solid #4f8cff;
+      background: linear-gradient(180deg, rgba(59,130,246,.17), rgba(59,130,246,.055));
+    }
+    .nav-btn { transition: color .18s ease, background .18s ease; }
+    button, input, select { -webkit-tap-highlight-color: transparent; }
+    button { transition: transform .16s ease, filter .16s ease, background-color .16s ease; }
+    button:active { transform: scale(.975); }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid rgba(96,165,250,.85);
+      outline-offset: 2px;
+    }
+    input, select {
+      color-scheme: dark;
+      background-color: rgba(7, 13, 25, .82) !important;
+      border-color: rgba(120, 145, 185, .22) !important;
+      border-radius: .8rem !important;
+      min-height: 2.65rem;
+    }
+    input::placeholder { color: #64748b; }
+    input:focus, select:focus { border-color: rgba(79,140,255,.8) !important; box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+    table th { white-space: nowrap; }
+    canvas { max-width: 100%; }
+    #toast { box-shadow: 0 16px 40px rgba(0,0,0,.4); }
+    #db-status-badge { white-space: nowrap; }
+    #six-months-grid > *, #home-weekly-overview > * { min-width: 0; }
+    #day-selector-tabs { scrollbar-width: thin; }
+    #day-selector-tabs button { flex: 0 0 auto; }
+    .view-section .bg-slate-900\/90, .view-section .bg-slate-900\/80 {
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.025);
+    }
+    /* Navegación inferior compacta, fija y segura en móviles */
+    @media (max-width: 767px) {
+      body { padding-bottom: calc(5.35rem + env(safe-area-inset-bottom)) !important; }
+      main { padding-left: .9rem !important; padding-right: .9rem !important; padding-top: 1rem !important; }
+      .view-section { gap: 1rem !important; }
+      .view-section > .glass-card, .view-section .glass-card { border-radius: 1rem; }
+      header .max-w-7xl { height: 3.8rem; padding-left: .9rem; padding-right: .9rem; }
+      header #db-status-badge { font-size: 9px; padding: .28rem .45rem; }
+      nav.md\:hidden {
+        height: calc(4.25rem + env(safe-area-inset-bottom));
+        padding-bottom: env(safe-area-inset-bottom);
+        background: rgba(7, 12, 23, .94);
+        border-top: 1px solid rgba(100, 145, 220, .2);
+        box-shadow: 0 -12px 35px rgba(0,0,0,.32);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+      }
+      nav.md\:hidden .nav-btn { font-size: 10px; font-weight: 600; gap: .28rem; }
+      nav.md\:hidden .nav-btn svg { width: 1.2rem; height: 1.2rem; }
+      nav.md\:hidden .nav-btn.tab-active { border-bottom: 0; border-top: 2px solid #4f8cff; }
+      #view-inicio > .glass-card:first-child { padding: 1.1rem !important; }
+      #view-inicio > .grid.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .65rem;
+      }
+      #view-inicio > .grid.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4 > .glass-card { padding: .85rem !important; }
+      #view-inicio > .grid.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4 > .glass-card > .flex > span:first-child {
+        font-size: 9px; line-height: 1.35;
+      }
+      #view-inicio > .grid.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4 .text-2xl { font-size: 1.3rem; }
+      #view-inicio > .grid.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4 .p-2 { padding: .35rem; }
+      .glass-card.p-6 { padding: 1rem !important; }
+      .glass-card.p-5 { padding: .95rem !important; }
+      #calendar-grid-container { overflow-x: auto; }
+      #calendar-grid-container > * { min-width: 0; }
+      #exercises-list-container { gap: .8rem; }
+      #onboarding-modal > div { padding: 1.15rem !important; }
+      #toast { left: .75rem; right: .75rem; top: .75rem; }
+    }
+    @media (max-width: 360px) {
+      #view-inicio > .grid.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4 { grid-template-columns: 1fr; }
+      nav.md\:hidden .nav-btn { font-size: 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-20 md:pb-0">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-4 right-4 z-50 hidden transform transition-all duration-300 bg-slate-800 border border-blue-500/40 text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm">
+    <span id="toast-icon" class="text-blue-400 font-bold">✓</span>
+    <span id="toast-msg">Guardado en SQLite</span>
+  </div>
+
+  <!-- Onboarding Modal (Registro Inicial) -->
+  <div id="onboarding-modal" class="fixed inset-0 z-50 hidden bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div class="glass-card max-w-lg w-full rounded-2xl p-6 md:p-8 shadow-2xl border border-blue-500/30 my-8">
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center font-black text-white text-xl shadow-lg shadow-blue-600/30">F</div>
+        <div>
+          <h1 class="text-2xl font-bold text-white">Bienvenido a FitTrack</h1>
+          <p class="text-xs text-blue-400">Configuración inicial en Base de Datos SQLite</p>
+        </div>
+      </div>
+      <p class="text-slate-400 text-sm mb-6">Completa tus datos iniciales para personalizar tu plan de 6 meses, cálculos de gasto energético y seguimiento de metas.</p>
+      
+      <form id="onboarding-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Nombre completo</label>
+          <input type="text" id="ob-nombre" required placeholder="Ej. Juan Pérez" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Edad (años)</label>
+            <input type="number" id="ob-edad" required min="12" max="99" value="20" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Estatura (cm)</label>
+            <input type="number" id="ob-estatura" required min="100" max="230" value="175" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Unidad de peso preferida</label>
+          <select id="ob-unidad" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none">
+            <option value="kg">Kilogramos (kg)</option>
+            <option value="lb">Libras (lb)</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Peso inicial (<span class="unit-label">kg</span>)</label>
+            <input type="number" step="0.1" id="ob-peso-ini" required placeholder="78.0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Peso objetivo (<span class="unit-label">kg</span>)</label>
+            <input type="number" step="0.1" id="ob-peso-obj" required placeholder="72.0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Fecha de inicio del plan (6 meses)</label>
+          <input type="date" id="ob-fecha" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:border-blue-500 focus:outline-none" />
+        </div>
+
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl shadow-lg shadow-blue-600/25 transition mt-2">
+          Crear Perfil en SQLite e Iniciar Plan
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Top Navigation (Desktop & Mobile Header) -->
+  <header class="sticky top-0 z-30 glass-card border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center font-black text-white shadow-md shadow-blue-500/20">FT</div>
+        <div>
+          <span class="font-bold text-lg tracking-tight text-white">FitTrack</span>
+          <span class="hidden sm:inline-block ml-2 text-[11px] bg-blue-500/15 text-blue-400 border border-blue-500/30 px-2 py-0.5 rounded-full">SQLite WASM + IndexedDB</span>
+        </div>
+      </div>
+
+      <!-- Desktop Menu -->
+      <nav class="hidden md:flex items-center gap-1">
+        <button onclick="switchTab('inicio')" data-tab="inicio" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white transition">Inicio</button>
+        <button onclick="switchTab('calendario')" data-tab="calendario" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white transition">Calendario</button>
+        <button onclick="switchTab('entrenamientos')" data-tab="entrenamientos" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white transition">Entrenamientos</button>
+        <button onclick="switchTab('progreso')" data-tab="progreso" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white transition">Progreso</button>
+        <button onclick="switchTab('perfil')" data-tab="perfil" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white transition">Perfil</button>
+      </nav>
+
+      <div class="flex items-center gap-2">
+        <span id="db-status-badge" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">● SQLite Activo</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Bottom Bar -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 glass-card border-t border-slate-800 grid grid-cols-5 h-16">
+    <button onclick="switchTab('inicio')" data-tab="inicio" class="nav-btn flex flex-col items-center justify-center text-[11px] text-slate-400 gap-1">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+      Inicio
+    </button>
+    <button onclick="switchTab('calendario')" data-tab="calendario" class="nav-btn flex flex-col items-center justify-center text-[11px] text-slate-400 gap-1">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+      Calendario
+    </button>
+    <button onclick="switchTab('entrenamientos')" data-tab="entrenamientos" class="nav-btn flex flex-col items-center justify-center text-[11px] text-slate-400 gap-1">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+      Rutinas
+    </button>
+    <button onclick="switchTab('progreso')" data-tab="progreso" class="nav-btn flex flex-col items-center justify-center text-[11px] text-slate-400 gap-1">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+      Progreso
+    </button>
+    <button onclick="switchTab('perfil')" data-tab="perfil" class="nav-btn flex flex-col items-center justify-center text-[11px] text-slate-400 gap-1">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+      Perfil
+    </button>
+  </nav>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- ==================== 1. SECCIÓN INICIO ==================== -->
+    <section id="view-inicio" class="view-section space-y-6">
+      <div class="glass-card rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 border-l-4 border-l-blue-500">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-blue-400" id="dash-fecha-hoy">Hoy</p>
+          <h1 class="text-2xl md:text-3xl font-bold text-white mt-1">Hola, <span id="dash-user-name">Atleta</span></h1>
+          <p class="text-slate-400 text-sm mt-1">Etapa actual: <span id="dash-etapa-actual" class="text-cyan-400 font-semibold">Mes 1: Adaptación</span></p>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <button onclick="irAEntrenamientoHoy()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-5 py-2.5 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center gap-2 text-sm">
+            <span>▶</span> Entrenar Hoy (<span id="dash-rutina-hoy-nombre">Rutina</span>)
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="glass-card rounded-2xl p-5">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-400 uppercase">Peso Actual / Meta</span>
+            <span class="p-2 rounded-lg bg-blue-500/15 text-blue-400 text-xs font-bold">PESO</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-2">
+            <span id="kpi-peso-actual" class="text-2xl font-bold text-white">--</span>
+            <span class="text-xs text-slate-400">/ <span id="kpi-peso-obj">--</span></span>
+          </div>
+          <p id="kpi-peso-diff" class="text-xs text-cyan-400 mt-1">Diferencia: --</p>
+        </div>
+
+        <div class="glass-card rounded-2xl p-5">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-400 uppercase">Progreso hacia Meta</span>
+            <span class="p-2 rounded-lg bg-cyan-500/15 text-cyan-400 text-xs font-bold">%</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-2">
+            <span id="kpi-progreso-pct" class="text-2xl font-bold text-white">0%</span>
+          </div>
+          <div class="w-full bg-slate-800 h-2 rounded-full mt-2 overflow-hidden">
+            <div id="kpi-progreso-bar" class="bg-gradient-to-r from-blue-500 to-cyan-400 h-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-5">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-400 uppercase">Calorías Quemadas (Semana)</span>
+            <span class="p-2 rounded-lg bg-amber-500/15 text-amber-400 text-xs font-bold">KCAL</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-2">
+            <span id="kpi-cal-semana" class="text-2xl font-bold text-white">0</span>
+            <span class="text-xs text-slate-400">kcal est.</span>
+          </div>
+          <p id="kpi-cal-mes" class="text-xs text-slate-400 mt-1">Acumulado mes: 0 kcal</p>
+        </div>
+
+        <div class="glass-card rounded-2xl p-5">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-semibold text-slate-400 uppercase">Sesiones Completadas</span>
+            <span class="p-2 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-bold">PLAN</span>
+          </div>
+          <div class="mt-3 flex items-baseline gap-2">
+            <span id="kpi-sesiones" class="text-2xl font-bold text-white">0</span>
+            <span class="text-xs text-slate-400">entrenamientos</span>
+          </div>
+          <p id="kpi-imc" class="text-xs text-slate-400 mt-1">IMC estimado: --</p>
+        </div>
+      </div>
+
+      <!-- Plan de 6 Meses (Etapas) -->
+      <div class="glass-card rounded-2xl p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-white">Hoja de Ruta: Plan de 6 Meses</h2>
+            <p class="text-xs text-slate-400">Progresión estructurada desde la fecha de inicio registrada en tu perfil</p>
+          </div>
+          <span id="plan-dias-transcurridos" class="text-xs bg-slate-800 text-blue-300 px-3 py-1 rounded-full border border-slate-700">Día 1 de 180</span>
+        </div>
+        <div id="six-months-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"></div>
+      </div>
+
+      <!-- Vista Rápida Semanal -->
+      <div class="glass-card rounded-2xl p-6">
+        <h2 class="text-lg font-bold text-white mb-4">Estructura Semanal del Programa</h2>
+        <div id="home-weekly-overview" class="grid grid-cols-1 md:grid-cols-7 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. SECCIÓN CALENDARIO ==================== -->
+    <section id="view-calendario" class="view-section hidden space-y-6">
+      <div class="glass-card rounded-2xl p-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+          <div>
+            <h2 class="text-xl font-bold text-white">Calendario de Entrenamiento</h2>
+            <p class="text-xs text-slate-400">Consulta sesiones pasadas o futuras, actualiza su estado y guarda cambios en SQLite</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="bg-slate-900 p-1 rounded-xl border border-slate-700 flex text-xs">
+              <button id="btn-cal-mensual" onclick="setCalendarMode('mensual')" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold">Mensual</button>
+              <button id="btn-cal-semanal" onclick="setCalendarMode('semanal')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white">Semanal</button>
+            </div>
+            <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1">
+              <button onclick="navigateCalendar(-1)" class="p-1.5 text-slate-300 hover:text-white">◀</button>
+              <span id="cal-current-label" class="text-sm font-semibold px-2 min-w-[140px] text-center">Mes Año</span>
+              <button onclick="navigateCalendar(1)" class="p-1.5 text-slate-300 hover:text-white">▶</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="calendar-grid-container"></div>
+      </div>
+
+      <!-- Detalle del Día Seleccionado en Calendario -->
+      <div class="glass-card rounded-2xl p-6 border-t-4 border-t-cyan-500">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+          <div>
+            <span class="text-xs text-cyan-400 font-semibold uppercase" id="cal-detail-date-label">Fecha seleccionada</span>
+            <h3 class="text-lg font-bold text-white" id="cal-detail-title">Rutina del día</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="cal-detail-status" onchange="updateSelectedDayStatus()" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none">
+              <option value="pendiente">⏳ Pendiente</option>
+              <option value="en_progreso">🔄 En progreso</option>
+              <option value="completado">✅ Completado</option>
+            </select>
+            <button onclick="openSelectedDayInWorkout()" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold px-4 py-2 rounded-xl transition">
+              Abrir en Control de Series →
+            </button>
+            <button onclick="deleteWorkoutRecord()" class="bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 text-sm px-3 py-2 rounded-xl transition" title="Eliminar registro de esta fecha">
+              🗑
+            </button>
+          </div>
+        </div>
+
+        <!-- Selector rápido de sustitución si el día seleccionado en calendario es Jueves -->
+        <div id="cal-thursday-switch-box" class="hidden mb-4 p-3.5 rounded-xl bg-slate-900/90 border border-blue-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-bold text-blue-400 uppercase">⚽ ¿Hoy no hay partido? (Jueves)</span>
+            <p class="text-xs text-slate-400">Elige si jugarás fútbol o si realizarás la rutina alternativa de cardio moderado.</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="setThursdayModeForDate(state.selectedCalDate, 'futbol')" id="cal-btn-jue-futbol" class="px-3 py-1.5 rounded-lg text-xs font-bold transition">Sí, jugaré fútbol</button>
+            <button onclick="setThursdayModeForDate(state.selectedCalDate, 'alternativo')" id="cal-btn-jue-alt" class="px-3 py-1.5 rounded-lg text-xs font-bold transition">No jugaré fútbol hoy</button>
+          </div>
+        </div>
+
+        <div id="cal-detail-exercises" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4"></div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Notas de la sesión (se guardan automáticamente)</label>
+          <input type="text" id="cal-detail-notes" onchange="updateSelectedDayNotes()" placeholder="Ej. Me sentí con buena energía, subí repeticiones en flexiones..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:border-blue-500 focus:outline-none" />
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. SECCIÓN ENTRENAMIENTOS Y SERIES ==================== -->
+    <section id="view-entrenamientos" class="view-section hidden space-y-6">
+      <!-- Selector de Fecha y Día de Rutina -->
+      <div class="glass-card rounded-2xl p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-white">Control de Rutinas, Series y Repeticiones</h2>
+            <p class="text-xs text-slate-400">Cada serie completada se almacena instantáneamente en SQLite</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <div>
+              <label class="block text-[10px] uppercase text-slate-400">Fecha de registro</label>
+              <input type="date" id="wo-date-picker" onchange="onWorkoutDateChange()" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] uppercase text-slate-400">Estado de sesión</label>
+              <select id="wo-status-select" onchange="onWorkoutStatusChange()" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none">
+                <option value="pendiente">⏳ Pendiente</option>
+                <option value="en_progreso">🔄 En progreso</option>
+                <option value="completado">✅ Completado</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabs de Lunes a Domingo -->
+        <div class="flex overflow-x-auto gap-2 mt-5 pb-2 border-b border-slate-800" id="day-selector-tabs"></div>
+
+        <!-- Resumen de progreso de la sesión actual -->
+        <div class="mt-4 bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 id="wo-routine-title" class="font-bold text-blue-400 text-lg">Lunes: Pecho, hombros, tríceps y carrera fácil</h3>
+            <p id="wo-sets-summary" class="text-xs text-slate-300 mt-0.5">Series completadas: 0 / 0 · Faltan: 0 series</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <div class="text-right">
+              <span class="text-[11px] text-slate-400 block">Gasto estimado sesión</span>
+              <span id="wo-est-calories" class="font-bold text-amber-400 text-base">0 kcal</span>
+            </div>
+            <button onclick="markAllWorkoutCompleted()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">
+              ✓ Finalizar Sesión
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- OPCIÓN ESPECIAL JUEVES: ¿HOY NO HAY PARTIDO? -->
+      <div id="thursday-decision-card" class="hidden glass-card rounded-2xl p-6 border border-blue-500/40 bg-gradient-to-r from-slate-900 to-blue-950/30">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-cyan-400">⚽ Planificación Especial de Jueves</span>
+            <h3 class="text-lg font-bold text-white mt-0.5">¿Hoy no hay partido?</h3>
+            <p class="text-xs text-slate-300 mt-1">Puedes cambiar esta selección antes de comenzar. Si no juegas, se activará una rutina de cardio moderado diseñada para no fatigar las piernas de cara al sábado.</p>
+          </div>
+          <div class="flex flex-wrap gap-2.5 shrink-0">
+            <button onclick="setThursdayModeForDate(state.workoutDate, 'futbol')" id="wo-btn-jue-futbol" class="px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2">
+              ⚽ Sí, jugaré fútbol
+            </button>
+            <button onclick="setThursdayModeForDate(state.workoutDate, 'alternativo')" id="wo-btn-jue-alt" class="px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2">
+              🏃 No jugaré fútbol hoy
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Temporizador de Descanso + Cronómetro HIIT (Martes) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Rest Timer -->
+        <div class="glass-card rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div>
+            <span class="text-xs font-bold uppercase text-blue-400">⏱ Temporizador de Descanso</span>
+            <div id="rest-timer-display" class="text-3xl font-mono font-black text-white mt-1">01:30</div>
+            <div class="flex gap-1.5 mt-2">
+              <button onclick="setRestTimer(45)" class="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg text-slate-300">45s</button>
+              <button onclick="setRestTimer(60)" class="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg text-slate-300">60s</button>
+              <button onclick="setRestTimer(90)" class="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg text-slate-300">90s</button>
+              <button onclick="setRestTimer(120)" class="text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg text-slate-300">2m</button>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleRestTimer()" id="btn-rest-toggle" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2.5 rounded-xl text-sm">Iniciar</button>
+            <button onclick="resetRestTimer()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2.5 rounded-xl text-sm">Reiniciar</button>
+          </div>
+        </div>
+
+        <!-- HIIT Interval Timer (Especial Martes: 6 x 20s rápido / 90s recup) -->
+        <div class="glass-card rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4 border border-cyan-500/20">
+          <div>
+            <span class="text-xs font-bold uppercase text-cyan-400">⚡ Cronómetro Intervalos HIIT (6 × 20s / 90s)</span>
+            <div class="flex items-baseline gap-3 mt-1">
+              <span id="hiit-timer-display" class="text-3xl font-mono font-black text-white">00:20</span>
+              <span id="hiit-phase-label" class="text-xs font-semibold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300">Intervalo 1/6 · Rápido</span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Ideal para la sesión de velocidad del martes</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleHiitTimer()" id="btn-hiit-toggle" class="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-4 py-2.5 rounded-xl text-sm">Iniciar HIIT</button>
+            <button onclick="resetHiitTimer()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2.5 rounded-xl text-sm">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Formulario Especial Jueves: Modo Partido de Fútbol -->
+      <div id="football-logger-card" class="hidden glass-card rounded-2xl p-6 border border-emerald-500/30">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <h3 class="text-lg font-bold text-emerald-400">⚽ Registro Específico de Partido / Sesión de Fútbol</h3>
+          <span class="text-xs text-slate-400">El partido solo se marcará como completado cuando lo confirmes aquí o finalices la sesión</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Duración del partido (minutos)</label>
+            <input type="number" id="fb-duracion" min="10" max="180" value="60" onchange="saveFootballData(false)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Intensidad percibida</label>
+            <select id="fb-intensidad" onchange="saveFootballData(false)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white">
+              <option value="baja">Baja (Recreativo / Suave)</option>
+              <option value="moderada" selected>Moderada (Partido estándar)</option>
+              <option value="alta">Alta (Competitivo / Intenso)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Actividad realizada</label>
+            <input type="text" id="fb-actividad" placeholder="Ej. Partido 7v7, mediocampista, 2 goles" onchange="saveFootballData(false)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+          </div>
+        </div>
+        <div class="mt-4 flex justify-end">
+          <button onclick="saveFootballData(true)" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">
+            ✅ Confirmar Partido Realizado y Guardar en SQLite
+          </button>
+        </div>
+      </div>
+
+      <!-- Formulario Especial Jueves Alternativo: Cardio Moderado sin Partido -->
+      <div id="thursday-alt-logger-card" class="hidden glass-card rounded-2xl p-6 border border-cyan-500/35">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-lg font-bold text-cyan-400">🏃 Registro de Entrenamiento Alternativo (Sin Partido)</h3>
+            <p class="text-xs text-slate-300">Cardio moderado sin sprints máximos, saltos ni carga pesada de piernas para proteger tu recuperación del sábado.</p>
+          </div>
+          <span class="text-xs bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 px-2.5 py-1 rounded-full">Esfuerzo Moderado</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Bloque principal de cardio</label>
+            <select id="alt-cardio-modalidad" onchange="onAltCardioOptionChange()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white">
+              <option value="carrera_suave">Carrera continua suave (15-20 min)</option>
+              <option value="caminata_rapida">Sustituir carrera por caminata rápida (20-25 min)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Duración total de la sesión (min)</label>
+            <input type="number" id="alt-duracion" min="15" max="90" value="35" onchange="saveAltThursdayData(false)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Calorías estimadas (SQLite)</label>
+            <div class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-amber-400 font-bold text-sm" id="alt-calorias-badge">~0 kcal</div>
+          </div>
+        </div>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <span class="text-[11px] text-slate-400">Nota: El partido de fútbol NO se marcará como completado; se registrará esta rutina alternativa.</span>
+          <button onclick="saveAltThursdayData(true)" class="bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">
+            ✅ Guardar Rutina Alternativa Completada
+          </button>
+        </div>
+      </div>
+
+      <!-- Lista de Ejercicios con Control de Series -->
+      <div id="exercises-list-container" class="space-y-4"></div>
+    </section>
+
+    <!-- ==================== 4. SECCIÓN PROGRESO Y CALORÍAS ==================== -->
+    <section id="view-progreso" class="view-section hidden space-y-6">
+      <!-- Registro de Peso y Cintura + Calculadora de Calorías -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Registro Medidas Físicas -->
+        <div class="glass-card rounded-2xl p-6">
+          <h2 class="text-lg font-bold text-white mb-1">Registrar Peso y Medidas Corporales</h2>
+          <p class="text-xs text-slate-400 mb-4">Actualiza tu evolución periódica para recalcular metas y gráficas</p>
+          <form id="progress-form" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Fecha</label>
+                <input type="date" id="prog-fecha" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Peso actual (<span class="unit-label">kg</span>)</label>
+                <input type="number" step="0.1" id="prog-peso" required placeholder="76.5" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Cintura (cm)</label>
+                <input type="number" step="0.1" id="prog-cintura" placeholder="84.0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+              </div>
+            </div>
+            <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+              Guardar Medición en SQLite
+            </button>
+          </form>
+
+          <!-- Resumen comparativo -->
+          <div class="grid grid-cols-3 gap-2 mt-5 pt-4 border-t border-slate-800 text-center">
+            <div class="bg-slate-900/80 p-3 rounded-xl">
+              <span class="text-[11px] text-slate-400 block">Peso Inicial</span>
+              <span id="stat-peso-inicial" class="font-bold text-white text-base">--</span>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-xl">
+              <span class="text-[11px] text-slate-400 block">Peso Actual</span>
+              <span id="stat-peso-actual" class="font-bold text-blue-400 text-base">--</span>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-xl">
+              <span class="text-[11px] text-slate-400 block">Peso Objetivo</span>
+              <span id="stat-peso-objetivo" class="font-bold text-cyan-400 text-base">--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Calculadora de Calorías y Balance Energético -->
+        <div class="glass-card rounded-2xl p-6">
+          <h2 class="text-lg font-bold text-white mb-1">Calculadora de Calorías y Déficit Estimado</h2>
+          <p class="text-xs text-slate-400 mb-4">Cálculo orientativo basado en peso corporal, MET, duración e intensidad</p>
+          
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Tipo de ejercicio</label>
+              <select id="calc-tipo" onchange="calculateCaloriesPreview()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                <option value="fuerza">Fuerza / Calistenia</option>
+                <option value="carrera">Carrera / Trote</option>
+                <option value="hiit">Intervalos HIIT</option>
+                <option value="futbol">Fútbol</option>
+                <option value="caminata">Caminata / Movilidad</option>
+                <option value="cardio_moderado">Cardio Moderado (Alternativo Jueves)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Duración (min)</label>
+              <input type="number" id="calc-duracion" value="45" min="5" max="240" oninput="calculateCaloriesPreview()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Intensidad</label>
+              <select id="calc-intensidad" onchange="calculateCaloriesPreview()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white">
+                <option value="baja">Baja</option>
+                <option value="moderada" selected>Moderada</option>
+                <option value="alta">Alta</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="bg-slate-900/90 border border-amber-500/25 rounded-xl p-3 flex items-center justify-between mb-4">
+            <span class="text-xs text-slate-300">Gasto energético estimado de esta actividad:</span>
+            <span id="calc-resultado" class="text-lg font-bold text-amber-400">~0 kcal</span>
+          </div>
+
+          <!-- Registro de Alimentación para Déficit Calórico -->
+          <form id="nutrition-form" class="border-t border-slate-800 pt-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase text-cyan-400">Registro Diario de Alimentación</span>
+              <span id="balance-calorico-hoy" class="text-xs text-slate-300">Balance hoy: --</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input type="date" id="nut-fecha" required class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+              <input type="number" id="nut-calorias" required min="100" max="8000" placeholder="Calorías ingeridas (kcal)" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+              <button type="submit" class="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold rounded-xl px-3 py-2 text-xs transition">+ Registrar Ingesta</button>
+            </div>
+            <input type="text" id="nut-desc" placeholder="Descripción breve (ej. Almuerzo: pollo, arroz y ensalada)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white" />
+          </form>
+          <p class="text-[11px] text-slate-500 mt-3 italic">* Nota: Los valores calóricos y las proyecciones de peso son estimaciones orientativas basadas en fórmulas metabólicas estándar y pueden variar según cada organismo.</p>
+        </div>
+      </div>
+
+      <!-- Gráficos de Evolución -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="glass-card rounded-2xl p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-white">Evolución de Peso (<span class="unit-label">kg</span>)</h3>
+            <span class="text-xs text-blue-400">Tendencia histórica</span>
+          </div>
+          <div class="h-64">
+            <canvas id="weightChart"></canvas>
+          </div>
+        </div>
+        <div class="glass-card rounded-2xl p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-white">Evolución de Cintura (cm) y Calorías</h3>
+            <span class="text-xs text-cyan-400">Seguimiento mensual</span>
+          </div>
+          <div class="h-64">
+            <canvas id="waistChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Historial de Mediciones CRUD -->
+      <div class="glass-card rounded-2xl p-6">
+        <h3 class="font-bold text-white mb-4">Historial de Mediciones Físicas (SQLite)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="border-b border-slate-800 text-xs uppercase text-slate-400">
+                <th class="py-2.5 px-3">Fecha</th>
+                <th class="py-2.5 px-3">Peso (<span class="unit-label">kg</span>)</th>
+                <th class="py-2.5 px-3">Cintura (cm)</th>
+                <th class="py-2.5 px-3">Cambio vs Inicio</th>
+                <th class="py-2.5 px-3 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="progress-history-tbody" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. SECCIÓN PERFIL Y BASE DE DATOS ==================== -->
+    <section id="view-perfil" class="view-section hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Editar Datos del Usuario -->
+        <div class="glass-card rounded-2xl p-6">
+          <h2 class="text-lg font-bold text-white mb-4">Perfil del Atleta</h2>
+          <form id="profile-edit-form" class="space-y-4">
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Nombre</label>
+              <input type="text" id="prof-nombre" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Edad</label>
+                <input type="number" id="prof-edad" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Estatura (cm)</label>
+                <input type="number" id="prof-estatura" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Unidad</label>
+                <select id="prof-unidad" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                  <option value="kg">kg</option>
+                  <option value="lb">lb</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Peso Inicial</label>
+                <input type="number" step="0.1" id="prof-peso-ini" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Peso Objetivo</label>
+                <input type="number" step="0.1" id="prof-peso-obj" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-300 mb-1">Fecha de Inicio del Plan (6 meses)</label>
+              <input type="date" id="prof-fecha" required class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-white" />
+            </div>
+            <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-5 py-2.5 rounded-xl text-sm transition">
+              Actualizar Perfil en SQLite
+            </button>
+          </form>
+        </div>
+
+        <!-- Copias de Seguridad SQLite + Despliegue GitHub/Vercel -->
+        <div class="space-y-6">
+          <div class="glass-card rounded-2xl p-6">
+            <h2 class="text-lg font-bold text-white mb-1">Copias de Seguridad (SQLite Real)</h2>
+            <p class="text-xs text-slate-400 mb-4">Exporta tu base de datos binaria <code>.sqlite</code> o un respaldo <code>.json</code>, o restaura tus datos en otro dispositivo.</p>
+            <div class="flex flex-wrap gap-3">
+              <button onclick="exportSQLiteBinary()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2.5 rounded-xl text-xs transition">
+                ⬇ Exportar archivo .sqlite
+              </button>
+              <button onclick="exportJSONBackup()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-4 py-2.5 rounded-xl text-xs transition">
+                ⬇ Exportar respaldo .json
+              </button>
+              <label class="cursor-pointer bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 font-semibold px-4 py-2.5 rounded-xl text-xs transition">
+                ⬆ Importar (.sqlite / .json)
+                <input type="file" accept=".sqlite,.db,.json" onchange="importBackupFile(event)" class="hidden" />
+              </label>
+            </div>
+            <div class="mt-4 pt-4 border-t border-slate-800 flex items-center justify-between">
+              <span class="text-xs text-slate-400">Almacenamiento persistente: <strong class="text-emerald-400">IndexedDB + SQL.js WASM</strong></span>
+              <button onclick="resetAllDatabase()" class="text-xs text-rose-400 hover:underline">Restablecer BD de fábrica</button>
+            </div>
+          </div>
+
+          <div class="glass-card rounded-2xl p-6 border border-blue-500/25">
+            <h3 class="font-bold text-white text-base mb-2">🚀 Kit de Publicación (GitHub + Vercel + PWA)</h3>
+            <p class="text-xs text-slate-400 mb-3">Esta aplicación funciona como aplicación estática con SQLite en el navegador (cero errores de almacenamiento efímero en Vercel) y manifiesto PWA integrado para Android.</p>
+            <button onclick="downloadReadmeFile()" class="bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-500/30 px-4 py-2 rounded-xl text-xs font-semibold transition">
+              📄 Descargar README.md para tu repositorio GitHub
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inspector SQLite en Vivo -->
+      <div class="glass-card rounded-2xl p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="font-bold text-white">Consola Inspectora SQLite (Verificación de Tablas Reales)</h3>
+            <p class="text-xs text-slate-400">Ejecuta consultas SQL directamente sobre la instancia SQLite activa</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="runQuickSQL('SELECT * FROM usuario;')" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-blue-300">usuario</button>
+            <button onclick="runQuickSQL('SELECT * FROM entrenamientos_diarios ORDER BY fecha DESC;')" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-blue-300">entrenamientos</button>
+            <button onclick="runQuickSQL('SELECT * FROM series_detalle ORDER BY id DESC LIMIT 20;')" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-blue-300">series_detalle</button>
+            <button onclick="runQuickSQL('SELECT * FROM progreso_fisico ORDER BY fecha DESC;')" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-blue-300">progreso</button>
+          </div>
+        </div>
+        <div class="flex gap-2 mb-3">
+          <input type="text" id="sql-console-input" value="SELECT name FROM sqlite_master WHERE type='table';" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 font-mono text-xs text-emerald-400" />
+          <button onclick="executeCustomSQL()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2 rounded-xl">Ejecutar SQL</button>
+        </div>
+        <pre id="sql-console-output" class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-slate-300 overflow-x-auto max-h-48">Listo para consultar...</pre>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. DEFINICIÓN DE RUTINAS SEMANALES Y EXPLICACIONES TÉCNICAS
+    // =========================================================================
+    const ROUTINES = {
+      1: {
+        dayName: 'Lunes',
+        title: 'Lunes: Pecho, hombros, tríceps y carrera fácil',
+        type: 'fuerza',
+        defaultDuration: 55,
+        exercises: [
+          {
+            id: 'lun_1',
+            name: 'Flexiones clásicas',
+            sets: 3,
+            repsTarget: '8-12 reps',
+            repsNum: 10,
+            howTo: 'Coloca las manos ligeramente más anchas que los hombros, mantén el abdomen contraído y el cuerpo en línea recta de cabeza a talones. Baja controlando hasta que el pecho casi roce el suelo y empuja con fuerza.'
+          },
+          {
+            id: 'lun_2',
+            name: 'Flexiones inclinadas o declinadas',
+            sets: 2,
+            repsTarget: '8-10 reps',
+            repsNum: 9,
+            howTo: 'Para inclinadas, apoya las manos en una superficie elevada (enfoca pecho inferior). Para declinadas, eleva los pies en un banco o silla (enfoca pecho superior y hombros). Mantén los codos a 45° del torso.'
+          },
+          {
+            id: 'lun_3',
+            name: 'Pike push-up',
+            sets: 2,
+            repsTarget: '6-10 reps',
+            repsNum: 8,
+            howTo: 'Forma una "V" invertida elevando la cadera hacia el techo con piernas y brazos extendidos. Flexiona los codos llevando la coronilla hacia el suelo entre tus manos y empuja hacia arriba trabajando los deltoides.'
+          },
+          {
+            id: 'lun_4',
+            name: 'Extensión de tríceps con mochila o fondos asistidos',
+            sets: 2,
+            repsTarget: '10-12 reps',
+            repsNum: 11,
+            howTo: 'Sujeta una mochila con peso por detrás de la cabeza manteniendo los codos apuntando al techo y extiende los antebrazos; o apoya las manos en el borde de una silla y baja la cadera flexionando codos a 90°.'
+          },
+          {
+            id: 'lun_5',
+            name: 'Carrera fácil',
+            sets: 1,
+            repsTarget: '20-30 min',
+            repsNum: 25,
+            isTime: true,
+            howTo: 'Trota a un ritmo conversacional constante (zona aeróbica suave, 60-70% de tu frecuencia máxima) manteniendo postura erguida, hombros relajados y zancada fluida.'
+          }
+        ]
+      },
+      2: {
+        dayName: 'Martes',
+        title: 'Martes: Intervalos y abdomen',
+        type: 'hiit',
+        defaultDuration: 40,
+        exercises: [
+          {
+            id: 'mar_1',
+            name: 'Calentamiento articular y trote suave',
+            sets: 1,
+            repsTarget: '8-12 min',
+            repsNum: 10,
+            isTime: true,
+            howTo: 'Realiza movilidad dinámica de tobillos, rodillas y cadera seguida de trote progresivo suave para elevar la temperatura muscular antes de los sprints.'
+          },
+          {
+            id: 'mar_2',
+            name: 'Intervalos rápidos controlados (20s sprint / 90s recup)',
+            sets: 6,
+            repsTarget: '20 seg rápido + 90 seg recup',
+            repsNum: 20,
+            isTime: true,
+            howTo: 'Corre al 85-90% de tu velocidad máxima durante 20 segundos con braceo activo y técnica limpia. Camina o trota muy suave exactamente 90 segundos entre cada repetición.'
+          },
+          {
+            id: 'mar_3',
+            name: 'Plancha frontal',
+            sets: 3,
+            repsTarget: '20-40 seg',
+            repsNum: 30,
+            isTime: true,
+            howTo: 'Apoya los antebrazos alineados bajo los hombros, activa glúteos y abdomen evitando que la zona lumbar se hunda o la cadera suba demasiado. Respira de forma controlada.'
+          },
+          {
+            id: 'mar_4',
+            name: 'Plancha lateral (ambos lados)',
+            sets: 2,
+            repsTarget: '15-30 seg por lado',
+            repsNum: 25,
+            isTime: true,
+            howTo: 'Apóyate sobre un antebrazo y el lateral del pie formando una línea recta lateral. Eleva la cadera trabajando los oblicuos y repite exactamente el mismo tiempo por el otro lado.'
+          },
+          {
+            id: 'mar_5',
+            name: 'Dead bug (Bicho muerto)',
+            sets: 2,
+            repsTarget: '8-10 reps por lado',
+            repsNum: 9,
+            howTo: 'Acostado boca arriba con brazos al techo y rodillas a 90°, pega la zona lumbar al suelo. Extiende simultáneamente el brazo derecho atrás y la pierna izquierda adelante sin arquear la espalda, y alterna.'
+          }
+        ]
+      },
+      3: {
+        dayName: 'Miércoles',
+        title: 'Miércoles: Espalda, bíceps y piernas',
+        type: 'fuerza',
+        defaultDuration: 50,
+        exercises: [
+          {
+            id: 'mie_1',
+            name: 'Remo con mochila',
+            sets: 3,
+            repsTarget: '10-12 reps',
+            repsNum: 11,
+            howTo: 'Inclina el torso unos 45° con la espalda completamente recta y rodillas semiflexionadas. Tira de la mochila hacia la parte baja del abdomen juntando las escápulas al subir y baja controlado.'
+          },
+          {
+            id: 'mie_2',
+            name: 'Remo invertido o con banda',
+            sets: 2,
+            repsTarget: '6-10 reps',
+            repsNum: 8,
+            howTo: 'Bajo una mesa firme o barra baja, sujeta el borde con agarre prono, mantén el cuerpo rígido y lleva el pecho hacia el agarre; o tira de una banda elástica anclada frente a ti retrayendo escápulas.'
+          },
+          {
+            id: 'mie_3',
+            name: 'Curl de bíceps (mochila o banda)',
+            sets: 2,
+            repsTarget: '10-12 reps',
+            repsNum: 11,
+            howTo: 'De pie con codos pegados a los costados, flexiona los antebrazos elevando la carga sin balancear el torso. Aprieta el bíceps 1 segundo arriba y desciende lentamente.'
+          },
+          {
+            id: 'mie_4',
+            name: 'Sentadilla a silla',
+            sets: 2,
+            repsTarget: '10-12 reps',
+            repsNum: 12,
+            howTo: 'Pies al ancho de hombros frente a una silla. Lleva la cadera atrás y abajo con la espalda neutra hasta tocar suavemente el asiento sin dejarte caer, y sube empujando con los talones.'
+          },
+          {
+            id: 'mie_5',
+            name: 'Elevación de pantorrillas',
+            sets: 2,
+            repsTarget: '12-15 reps',
+            repsNum: 14,
+            howTo: 'De pie, elévate sobre la punta de los pies lo más alto posible haciendo una pausa de 1 segundo en la contracción máxima y baja lentamente sin rebotar.'
+          }
+        ]
+      },
+      4: {
+        dayName: 'Jueves',
+        title: 'Jueves: Fútbol',
+        type: 'futbol',
+        defaultDuration: 60,
+        exercises: [
+          {
+            id: 'jue_1',
+            name: 'Partido o práctica de fútbol',
+            sets: 1,
+            repsTarget: 'Según partido (45-90 min)',
+            repsNum: 60,
+            isTime: true,
+            howTo: 'Realiza 10 minutos previos de movilidad articular y aceleraciones progresivas. Registra arriba la duración total del partido, intensidad y posición o actividad desempeñada.'
+          }
+        ]
+      },
+      5: {
+        dayName: 'Viernes',
+        title: 'Viernes: Recuperación activa',
+        type: 'caminata',
+        defaultDuration: 30,
+        exercises: [
+          {
+            id: 'vie_1',
+            name: 'Caminata activa',
+            sets: 1,
+            repsTarget: '15-25 min',
+            repsNum: 20,
+            isTime: true,
+            howTo: 'Camina a paso firme y constante al aire libre o en cinta para favorecer el flujo sanguíneo y acelerar la recuperación muscular sin fatiga articular.'
+          },
+          {
+            id: 'vie_2',
+            name: 'Trote suave opcional',
+            sets: 1,
+            repsTarget: '15-20 min (opcional)',
+            repsNum: 15,
+            isTime: true,
+            howTo: 'Si te sientes descansado tras el partido del jueves, añade 15-20 minutos de trote muy ligero a bajas pulsaciones.'
+          },
+          {
+            id: 'vie_3',
+            name: 'Movilidad y recuperación',
+            sets: 2,
+            repsTarget: '5-8 min por bloque',
+            repsNum: 6,
+            isTime: true,
+            howTo: 'Estiramientos dinámicos y estáticos suaves de flexores de cadera, isquiotibiales, pectorales y rotaciones torácicas acompañados de respiración profunda.'
+          }
+        ]
+      },
+      6: {
+        dayName: 'Sábado',
+        title: 'Sábado: Fuerza en casa',
+        type: 'fuerza',
+        defaultDuration: 45,
+        exercises: [
+          {
+            id: 'sab_1',
+            name: 'Flexiones',
+            sets: 3,
+            repsTarget: '8-12 reps',
+            repsNum: 10,
+            howTo: 'Mantén core firme, manos bajo los hombros y rango de movimiento completo bajando el pecho cerca del suelo y extendiendo por completo arriba.'
+          },
+          {
+            id: 'sab_2',
+            name: 'Remo con mochila',
+            sets: 3,
+            repsTarget: '10-12 reps',
+            repsNum: 11,
+            howTo: 'Espalda plana paralela al suelo a 45°, tracciona con los codos pegados al cuerpo llevando la mochila hacia la cintura y controla el descenso.'
+          },
+          {
+            id: 'sab_3',
+            name: 'Elevación lateral (botellas o mochila ligera)',
+            sets: 2,
+            repsTarget: '12-15 reps',
+            repsNum: 14,
+            howTo: 'De pie, eleva los brazos hacia los lados con ligera flexión de codos hasta la altura de los hombros sin encoger el cuello, trabajando el deltoides lateral.'
+          },
+          {
+            id: 'sab_4',
+            name: 'Puente de glúteos',
+            sets: 2,
+            repsTarget: '12-15 reps',
+            repsNum: 15,
+            howTo: 'Acostado boca arriba con rodillas flexionadas y pies apoyados, empuja con los talones para elevar la cadera hasta alinear rodillas, cadera y hombros apretando glúteos arriba.'
+          },
+          {
+            id: 'sab_5',
+            name: 'Bird-dog',
+            sets: 2,
+            repsTarget: '8 reps por lado',
+            repsNum: 8,
+            howTo: 'En cuadrupedia (manos bajo hombros, rodillas bajo caderas), extiende simultáneamente brazo derecho al frente y pierna izquierda atrás manteniendo la cadera nivelada sin rotar.'
+          },
+          {
+            id: 'sab_6',
+            name: 'Crunch corto',
+            sets: 2,
+            repsTarget: '10-15 reps',
+            repsNum: 12,
+            howTo: 'Boca arriba con rodillas flexionadas, eleva únicamente los omóplatos del suelo contrayendo el recto abdominal sin tirar del cuello con las manos.'
+          }
+        ]
+      },
+      0: {
+        dayName: 'Domingo',
+        title: 'Domingo: Descanso completo',
+        type: 'descanso',
+        defaultDuration: 0,
+        exercises: [
+          {
+            id: 'dom_1',
+            name: 'Descanso completo y regeneración',
+            sets: 1,
+            repsTarget: 'Día libre',
+            repsNum: 1,
+            howTo: 'Prioriza dormir 7-9 horas, mantener una buena hidratación y alimentación equilibrada para consolidar las adaptaciones musculares de la semana.'
+          }
+        ]
+      }
+    };
+
+    // Rutina alternativa moderada para Jueves cuando no hay partido
+    const THURSDAY_ALT_ROUTINE = {
+      dayName: 'Jueves',
+      title: 'Jueves: Cardio y acondicionamiento moderado (Sin partido)',
+      type: 'cardio_moderado',
+      defaultDuration: 35,
+      exercises: [
+        {
+          id: 'jue_alt_1',
+          name: 'Calentamiento suave y activación articular',
+          sets: 1,
+          repsTarget: '8-12 min',
+          repsNum: 10,
+          isTime: true,
+          howTo: 'Comienza caminando a paso progresivo y realiza rotaciones suaves de cuello, hombros, tronco y rodillas durante 8 a 12 minutos para preparar el sistema cardiovascular sin impacto.'
+        },
+        {
+          id: 'jue_alt_2',
+          name: 'Carrera continua suave a ritmo conversacional',
+          sets: 1,
+          repsTarget: '15-20 min (o caminata rápida 20-25 min)',
+          repsNum: 18,
+          isTime: true,
+          howTo: 'Mantén un trote ligero donde puedas hablar frases completas sin jadear (sin sprints máximos ni cambios bruscos de ritmo). Si prefieres no correr, sustitúyelo por 20-25 minutos de caminata rápida constante.'
+        },
+        {
+          id: 'jue_alt_3',
+          name: 'Movilidad de tobillos y cadera',
+          sets: 2,
+          repsTarget: '4-5 min por bloque',
+          repsNum: 5,
+          isTime: true,
+          howTo: 'Realiza círculos controlados de tobillo, dorsiflexión suave apoyado en pared, balanceos controlados de pierna y apertura de cadera 90/90 sin rebotes ni carga pesada.'
+        },
+        {
+          id: 'jue_alt_4',
+          name: 'Enfriamiento caminando',
+          sets: 1,
+          repsTarget: '5 min',
+          repsNum: 5,
+          isTime: true,
+          howTo: 'Camina a ritmo lento y relajado durante 5 minutos mientras normalizas la respiración y reduces gradualmente las pulsaciones para llegar fresco al entrenamiento de fuerza del sábado.'
+        }
+      ]
+    };
+
+    function getRoutineForDate(isoStr, dayIdxOverride = null) {
+      const dIdx = dayIdxOverride !== null ? dayIdxOverride : parseLocalDate(isoStr).getDay();
+      if (dIdx === 4 && db) {
+        const rec = queryOne('SELECT tipo_sesion FROM entrenamientos_diarios WHERE fecha = ?', [isoStr]);
+        if (rec && rec.tipo_sesion === 'alternativo') {
+          return THURSDAY_ALT_ROUTINE;
+        }
+      }
+      return ROUTINES[dIdx];
+    }
+
+    const SIX_MONTH_STAGES = [
+      { month: 1, name: 'Adaptación', desc: 'Aprendizaje técnico, hábitos semanales y acondicionamiento articular.' },
+      { month: 2, name: 'Base', desc: 'Estabilidad aeróbica, control postural y consistencia en el rango medio.' },
+      { month: 3, name: 'Fuerza', desc: 'Incremento de carga en mochilas, máximo de repeticiones y control excéntrico.' },
+      { month: 4, name: 'Resistencia', desc: 'Mayor volumen en carrera fácil, intervalos HIIT más sólidos y menor fatiga.' },
+      { month: 5, name: 'Consolidación', desc: 'Optimización de composición corporal, adherencia nutricional y ritmo sostenido.' },
+      { month: 6, name: 'Evaluación', desc: 'Comparativa integral de peso, medidas, rendimiento físico y nuevas metas.' }
+    ];
+
+    // =========================================================================
+    // 2. MOTOR DE BASE DE DATOS SQLITE REAL (SQL.JS WASM) + INDEXEDDB
+    // =========================================================================
+    let db = null;
+    let SQL = null;
+    const IDB_NAME = 'FitTrackSQLiteDB';
+    const IDB_STORE = 'sqlite_binary_store';
+    const IDB_KEY = 'fittrack_main_db';
+
+    function openIndexedDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const idb = e.target.result;
+          if (!idb.objectStoreNames.contains(IDB_STORE)) {
+            idb.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function loadBinaryFromIndexedDB() {
+      try {
+        const idb = await openIndexedDB();
+        return new Promise((resolve, reject) => {
+          const tx = idb.transaction(IDB_STORE, 'readonly');
+          const store = tx.objectStore(IDB_STORE);
+          const req = store.get(IDB_KEY);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        console.error('Error leyendo IndexedDB:', err);
+        return null;
+      }
+    }
+
+    async function persistSQLiteToIndexedDB() {
+      if (!db) return;
+      try {
+        const binaryArray = db.export();
+        const idb = await openIndexedDB();
+        return new Promise((resolve, reject) => {
+          const tx = idb.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          const req = store.put(binaryArray, IDB_KEY);
+          req.onsuccess = () => resolve(true);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        console.error('Error guardando SQLite en IndexedDB:', err);
+      }
+    }
+
+    function createSchema() {
+      db.run(`
+        CREATE TABLE IF NOT EXISTS usuario (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          nombre TEXT NOT NULL,
+          edad INTEGER NOT NULL,
+          peso_inicial REAL NOT NULL,
+          estatura REAL NOT NULL,
+          peso_objetivo REAL NOT NULL,
+          unidad_peso TEXT NOT NULL DEFAULT 'kg',
+          fecha_inicio TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS entrenamientos_diarios (
+          fecha TEXT PRIMARY KEY,
+          dia_semana INTEGER NOT NULL,
+          rutina_titulo TEXT NOT NULL,
+          estado TEXT NOT NULL DEFAULT 'pendiente',
+          duracion_min INTEGER DEFAULT 45,
+          intensidad TEXT DEFAULT 'moderada',
+          calorias_estimadas REAL DEFAULT 0,
+          notas TEXT DEFAULT '',
+          tipo_sesion TEXT DEFAULT 'normal'
+        );
+
+        CREATE TABLE IF NOT EXISTS series_detalle (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          fecha TEXT NOT NULL,
+          ejercicio_id TEXT NOT NULL,
+          ejercicio_nombre TEXT NOT NULL,
+          serie_num INTEGER NOT NULL,
+          reps_objetivo TEXT NOT NULL,
+          reps_realizadas INTEGER DEFAULT 0,
+          completada INTEGER DEFAULT 0,
+          UNIQUE(fecha, ejercicio_id, serie_num)
+        );
+
+        CREATE TABLE IF NOT EXISTS progreso_fisico (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          fecha TEXT NOT NULL,
+          peso REAL NOT NULL,
+          cintura REAL
+        );
+
+        CREATE TABLE IF NOT EXISTS nutricion_calorias (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          fecha TEXT NOT NULL,
+          calorias_ingeridas REAL NOT NULL,
+          descripcion TEXT DEFAULT ''
+        );
+      `);
+
+      // Migración segura en caso de base de datos existente sin columna tipo_sesion
+      try {
+        db.run(`ALTER TABLE entrenamientos_diarios ADD COLUMN tipo_sesion TEXT DEFAULT 'normal';`);
+      } catch (e) {
+        // La columna ya existe
+      }
+    }
+
+    async function initDatabase() {
+      SQL = await initSqlJs({
+        locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+      });
+
+      const savedBinary = await loadBinaryFromIndexedDB();
+      if (savedBinary) {
+        db = new SQL.Database(new Uint8Array(savedBinary));
+        createSchema();
+      } else {
+        db = new SQL.Database();
+        createSchema();
+        await persistSQLiteToIndexedDB();
+      }
+    }
+
+    // Helpers SQL
+    function queryAll(sql, params = []) {
+      const stmt = db.prepare(sql);
+      stmt.bind(params);
+      const rows = [];
+      while (stmt.step()) {
+        rows.push(stmt.getAsObject());
+      }
+      stmt.free();
+      return rows;
+    }
+
+    function queryOne(sql, params = []) {
+      const rows = queryAll(sql, params);
+      return rows.length > 0 ? rows[0] : null;
+    }
+
+    async function runWrite(sql, params = []) {
+      db.run(sql, params);
+      await persistSQLiteToIndexedDB();
+    }
+
+    // =========================================================================
+    // 3. ESTADO GLOBAL Y UTILIDADES
+    // =========================================================================
+    function getTodayISO() {
+      const d = new Date();
+      const offset = d.getTimezoneOffset();
+      const local = new Date(d.getTime() - offset * 60000);
+      return local.toISOString().split('T')[0];
+    }
+
+    function parseLocalDate(isoStr) {
+      const [y, m, d] = isoStr.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function formatDisplayDate(isoStr) {
+      const d = parseLocalDate(isoStr);
+      return d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2600);
+    }
+
+    let state = {
+      activeTab: 'inicio',
+      selectedCalDate: getTodayISO(),
+      calMode: 'mensual',
+      calViewDate: new Date(),
+      workoutDate: getTodayISO(),
+      workoutDayIndex: new Date().getDay()
+    };
+
+    let weightChartInstance = null;
+    let waistChartInstance = null;
+
+    // =========================================================================
+    // 4. ONBOARDING Y PERFIL (CRUD USUARIO)
+    // =========================================================================
+    function getUserProfile() {
+      return queryOne('SELECT * FROM usuario WHERE id = 1');
+    }
+
+    function getLatestWeight(user) {
+      const last = queryOne('SELECT peso FROM progreso_fisico ORDER BY fecha DESC, id DESC LIMIT 1');
+      return last ? last.peso : user.peso_inicial;
+    }
+
+    function toKg(weight, unit) {
+      return unit === 'lb' ? weight * 0.453592 : weight;
+    }
+
+    document.getElementById('ob-unidad').addEventListener('change', (e) => {
+      document.querySelectorAll('.unit-label').forEach(el => el.textContent = e.target.value);
+    });
+
+    document.getElementById('onboarding-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nombre = document.getElementById('ob-nombre').value.trim();
+      const edad = parseInt(document.getElementById('ob-edad').value, 10);
+      const estatura = parseFloat(document.getElementById('ob-estatura').value);
+      const unidad = document.getElementById('ob-unidad').value;
+      const pesoIni = parseFloat(document.getElementById('ob-peso-ini').value);
+      const pesoObj = parseFloat(document.getElementById('ob-peso-obj').value);
+      const fecha = document.getElementById('ob-fecha').value;
+
+      await runWrite(
+        `INSERT OR REPLACE INTO usuario (id, nombre, edad, peso_inicial, estatura, peso_objetivo, unidad_peso, fecha_inicio)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+        [nombre, edad, pesoIni, estatura, pesoObj, unidad, fecha]
+      );
+
+      await runWrite(
+        `INSERT INTO progreso_fisico (fecha, peso, cintura) VALUES (?, ?, NULL)`,
+        [fecha, pesoIni]
+      );
+
+      document.getElementById('onboarding-modal').classList.add('hidden');
+      showToast('Perfil guardado en SQLite');
+      refreshAllUI();
+    });
+
+    document.getElementById('profile-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nombre = document.getElementById('prof-nombre').value.trim();
+      const edad = parseInt(document.getElementById('prof-edad').value, 10);
+      const estatura = parseFloat(document.getElementById('prof-estatura').value);
+      const unidad = document.getElementById('prof-unidad').value;
+      const pesoIni = parseFloat(document.getElementById('prof-peso-ini').value);
+      const pesoObj = parseFloat(document.getElementById('prof-peso-obj').value);
+      const fecha = document.getElementById('prof-fecha').value;
+
+      await runWrite(
+        `UPDATE usuario SET nombre=?, edad=?, estatura=?, unidad_peso=?, peso_inicial=?, peso_objetivo=?, fecha_inicio=? WHERE id=1`,
+        [nombre, edad, estatura, unidad, pesoIni, pesoObj, fecha]
+      );
+
+      showToast('Perfil actualizado en SQLite');
+      refreshAllUI();
+    });
+
+    // =========================================================================
+    // 5. CÁLCULO DE CALORÍAS (MET * PESO_KG * HORAS)
+    // =========================================================================
+    function estimateCalories(type, durationMin, intensity, weightKg) {
+      if (!durationMin || durationMin <= 0) return 0;
+      const metTable = {
+        fuerza: { baja: 3.5, moderada: 5.0, alta: 6.5 },
+        carrera: { baja: 6.5, moderada: 8.5, alta: 11.0 },
+        hiit: { baja: 7.0, moderada: 9.5, alta: 12.0 },
+        futbol: { baja: 6.0, moderada: 8.0, alta: 10.5 },
+        caminata: { baja: 2.8, moderada: 3.8, alta: 4.8 },
+        cardio_moderado: { baja: 4.0, moderada: 5.8, alta: 7.0 },
+        descanso: { baja: 0, moderada: 0, alta: 0 }
+      };
+      const met = (metTable[type] && metTable[type][intensity]) || 4.5;
+      const kcal = met * weightKg * (durationMin / 60);
+      return Math.round(kcal);
+    }
+
+    function calculateCaloriesPreview() {
+      const user = getUserProfile();
+      if (!user) return;
+      const weightKg = toKg(getLatestWeight(user), user.unidad_peso);
+      const type = document.getElementById('calc-tipo').value;
+      const dur = parseFloat(document.getElementById('calc-duracion').value) || 0;
+      const inten = document.getElementById('calc-intensidad').value;
+      const est = estimateCalories(type, dur, inten, weightKg);
+      document.getElementById('calc-resultado').textContent = `~${est} kcal`;
+    }
+
+    // =========================================================================
+    // 6. NAVEGACIÓN DE PESTAÑAS Y DASHBOARD INICIO
+    // =========================================================================
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+      document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
+      document.getElementById(`view-${tabId}`).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        if (btn.dataset.tab === tabId) {
+          btn.classList.add('tab-active', 'text-blue-400');
+        } else {
+          btn.classList.remove('tab-active', 'text-blue-400');
+        }
+      });
+
+      if (tabId === 'calendario') renderCalendar();
+      if (tabId === 'entrenamientos') renderWorkoutView();
+      if (tabId === 'progreso') renderProgressView();
+      if (tabId === 'perfil') renderProfileView();
+    }
+
+    function irAEntrenamientoHoy() {
+      const today = getTodayISO();
+      state.workoutDate = today;
+      state.workoutDayIndex = parseLocalDate(today).getDay();
+      switchTab('entrenamientos');
+    }
+
+    function renderDashboard() {
+      const user = getUserProfile();
+      if (!user) return;
+
+      const unit = user.unidad_peso;
+      document.querySelectorAll('.unit-label').forEach(el => el.textContent = unit);
+
+      const todayISO = getTodayISO();
+      const todayDate = parseLocalDate(todayISO);
+      const todayRoutine = getRoutineForDate(todayISO, todayDate.getDay());
+
+      document.getElementById('dash-fecha-hoy').textContent = formatDisplayDate(todayISO);
+      document.getElementById('dash-user-name').textContent = user.nombre;
+      document.getElementById('dash-rutina-hoy-nombre').textContent = todayRoutine.title.split(': ')[1] || todayRoutine.dayName;
+
+      // Cálculo etapa 6 meses
+      const startDate = parseLocalDate(user.fecha_inicio);
+      const diffDays = Math.max(0, Math.floor((todayDate - startDate) / (1000 * 60 * 60 * 24)));
+      const currentMonthIdx = Math.min(5, Math.floor(diffDays / 30));
+      const currentStage = SIX_MONTH_STAGES[currentMonthIdx];
+
+      document.getElementById('dash-etapa-actual').textContent = `Mes ${currentStage.month}: ${currentStage.name}`;
+      document.getElementById('plan-dias-transcurridos').textContent = `Día ${Math.min(180, diffDays + 1)} de 180`;
+
+      // Peso y progreso
+      const currentWeight = getLatestWeight(user);
+      const totalToChange = Math.abs(user.peso_inicial - user.peso_objetivo);
+      const changedSoFar = user.peso_inicial > user.peso_objetivo
+        ? (user.peso_inicial - currentWeight)
+        : (currentWeight - user.peso_inicial);
+
+      let pct = 0;
+      if (totalToChange > 0) {
+        pct = Math.max(0, Math.min(100, Math.round((changedSoFar / totalToChange) * 100)));
+      } else if (currentWeight === user.peso_objetivo) {
+        pct = 100;
+      }
+
+      const diffTarget = (currentWeight - user.peso_objetivo).toFixed(1);
+      document.getElementById('kpi-peso-actual').textContent = `${currentWeight} ${unit}`;
+      document.getElementById('kpi-peso-obj').textContent = `${user.peso_objetivo} ${unit}`;
+      document.getElementById('kpi-peso-diff').textContent = `Diferencia con meta: ${diffTarget > 0 ? '+' : ''}${diffTarget} ${unit}`;
+
+      document.getElementById('kpi-progreso-pct').textContent = `${pct}%`;
+      document.getElementById('kpi-progreso-bar').style.width = `${pct}%`;
+
+      // Calorías semanales y mensuales
+      const weekAgo = new Date(todayDate);
+      weekAgo.setDate(todayDate.getDate() - 7);
+      const weekAgoISO = weekAgo.toISOString().split('T')[0];
+      const monthPrefix = todayISO.slice(0, 7);
+
+      const calSem = queryOne(`SELECT COALESCE(SUM(calorias_estimadas), 0) as total FROM entrenamientos_diarios WHERE fecha >= ? AND estado != 'pendiente'`, [weekAgoISO]);
+      const calMes = queryOne(`SELECT COALESCE(SUM(calorias_estimadas), 0) as total FROM entrenamientos_diarios WHERE fecha LIKE ? AND estado != 'pendiente'`, [`${monthPrefix}%`]);
+      const sesionesDone = queryOne(`SELECT COUNT(*) as cnt FROM entrenamientos_diarios WHERE estado = 'completado'`);
+
+      document.getElementById('kpi-cal-semana').textContent = Math.round(calSem.total);
+      document.getElementById('kpi-cal-mes').textContent = `Acumulado mes: ${Math.round(calMes.total)} kcal`;
+      document.getElementById('kpi-sesiones').textContent = sesionesDone.cnt;
+
+      const weightKg = toKg(currentWeight, unit);
+      const heightM = user.estatura / 100;
+      const imc = (weightKg / (heightM * heightM)).toFixed(1);
+      document.getElementById('kpi-imc').textContent = `IMC estimado: ${imc}`;
+
+      // Render 6 etapas
+      const stagesGrid = document.getElementById('six-months-grid');
+      stagesGrid.innerHTML = SIX_MONTH_STAGES.map((st, idx) => {
+        const isCurrent = idx === currentMonthIdx;
+        const isPast = idx < currentMonthIdx;
+        return `
+          <div class="p-3.5 rounded-xl border ${isCurrent ? 'bg-blue-600/15 border-blue-500 shadow-lg shadow-blue-500/10' : isPast ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-900/70 border-slate-800'}">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-bold ${isCurrent ? 'text-blue-400' : isPast ? 'text-emerald-400' : 'text-slate-400'}">MES ${st.month}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded ${isCurrent ? 'bg-blue-500 text-white' : isPast ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+                ${isCurrent ? 'Actual' : isPast ? 'Superado' : 'Próximo'}
+              </span>
+            </div>
+            <h4 class="font-bold text-white text-sm">${st.name}</h4>
+            <p class="text-[11px] text-slate-400 mt-1 leading-relaxed">${st.desc}</p>
+          </div>
+        `;
+      }).join('');
+
+      // Render resumen semanal
+      const orderDays = [1, 2, 3, 4, 5, 6, 0];
+      document.getElementById('home-weekly-overview').innerHTML = orderDays.map(dIdx => {
+        const r = ROUTINES[dIdx];
+        const isToday = dIdx === todayDate.getDay();
+        return `
+          <div onclick="openRoutineDay(${dIdx})" class="cursor-pointer p-3.5 rounded-xl border transition hover:border-blue-500/60 ${isToday ? 'bg-blue-950/50 border-blue-500' : 'bg-slate-900/70 border-slate-800'}">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase ${isToday ? 'text-blue-400' : 'text-slate-400'}">${r.dayName}</span>
+              ${isToday ? '<span class="text-[10px] bg-blue-600 text-white px-1.5 rounded">HOY</span>' : ''}
+            </div>
+            <p class="text-xs font-semibold text-white mt-1.5 line-clamp-2">${r.title.split(': ')[1]}</p>
+            <span class="text-[11px] text-slate-500 mt-2 block">${dIdx === 4 ? 'Fútbol o Cardio Alt.' : r.exercises.length + ' bloque(s)'}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openRoutineDay(dayIdx) {
+      state.workoutDayIndex = dayIdx;
+      // Ajustar workoutDate al día de la semana correspondiente en la semana actual
+      const today = parseLocalDate(getTodayISO());
+      const diff = dayIdx - today.getDay();
+      const target = new Date(today);
+      target.setDate(today.getDate() + diff);
+      const offset = target.getTimezoneOffset();
+      state.workoutDate = new Date(target.getTime() - offset * 60000).toISOString().split('T')[0];
+      switchTab('entrenamientos');
+    }
+
+    // =========================================================================
+    // 7. CALENDARIO INTERACTIVO (MENSUAL Y SEMANAL + CRUD)
+    // =========================================================================
+    function setCalendarMode(mode) {
+      state.calMode = mode;
+      document.getElementById('btn-cal-mensual').className = mode === 'mensual'
+        ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold'
+        : 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white';
+      document.getElementById('btn-cal-semanal').className = mode === 'semanal'
+        ? 'px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold'
+        : 'px-3 py-1.5 rounded-lg text-slate-400 hover:text-white';
+      renderCalendar();
+    }
+
+    function navigateCalendar(dir) {
+      if (state.calMode === 'mensual') {
+        state.calViewDate.setMonth(state.calViewDate.getMonth() + dir);
+      } else {
+        state.calViewDate.setDate(state.calViewDate.getDate() + dir * 7);
+      }
+      renderCalendar();
+    }
+
+    function getStatusBadge(status) {
+      if (status === 'completado') return { dot: 'bg-emerald-400', text: 'Completado', border: 'border-emerald-500/40 bg-emerald-500/10' };
+      if (status === 'en_progreso') return { dot: 'bg-amber-400', text: 'En progreso', border: 'border-amber-500/40 bg-amber-500/10' };
+      return { dot: 'bg-slate-500', text: 'Pendiente', border: 'border-slate-800 bg-slate-900/70' };
+    }
+
+    function renderCalendar() {
+      const container = document.getElementById('calendar-grid-container');
+      const records = queryAll('SELECT * FROM entrenamientos_diarios');
+      const recordMap = {};
+      records.forEach(r => recordMap[r.fecha] = r);
+
+      const weekHeaders = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+      let daysToRender = [];
+
+      if (state.calMode === 'mensual') {
+        const year = state.calViewDate.getFullYear();
+        const month = state.calViewDate.getMonth();
+        document.getElementById('cal-current-label').textContent = state.calViewDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }).toUpperCase();
+
+        const firstDay = new Date(year, month, 1);
+        const startOffset = (firstDay.getDay() + 6) % 7;
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+        for (let i = 0; i < startOffset; i++) daysToRender.push(null);
+        for (let d = 1; d <= daysInMonth; d++) {
+          const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          daysToRender.push(iso);
+        }
+      } else {
+        const curr = new Date(state.calViewDate);
+        const dayOffset = (curr.getDay() + 6) % 7;
+        const monday = new Date(curr);
+        monday.setDate(curr.getDate() - dayOffset);
+
+        const sunday = new Date(monday);
+        sunday.setDate(monday.getDate() + 6);
+        document.getElementById('cal-current-label').textContent = `${monday.getDate()}/${monday.getMonth()+1} - ${sunday.getDate()}/${sunday.getMonth()+1}`;
+
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(monday);
+          d.setDate(monday.getDate() + i);
+          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          daysToRender.push(iso);
+        }
+      }
+
+      let html = `<div class="grid grid-cols-7 gap-2 mb-2 text-center text-xs font-bold text-slate-400">
+        ${weekHeaders.map(h => `<div>${h}</div>`).join('')}
+      </div><div class="grid grid-cols-7 gap-2">`;
+
+      daysToRender.forEach(iso => {
+        if (!iso) {
+          html += `<div class="h-20 sm:h-24 rounded-xl bg-slate-950/40 border border-slate-900"></div>`;
+          return;
+        }
+        const dObj = parseLocalDate(iso);
+        const rec = recordMap[iso];
+        const isAltThursday = dObj.getDay() === 4 && rec && rec.tipo_sesion === 'alternativo';
+        const routine = isAltThursday ? THURSDAY_ALT_ROUTINE : ROUTINES[dObj.getDay()];
+        const status = rec ? rec.estado : 'pendiente';
+        const badge = getStatusBadge(status);
+        const isSelected = iso === state.selectedCalDate;
+        const isToday = iso === getTodayISO();
+
+        html += `
+          <button onclick="selectCalendarDate('${iso}')" class="h-20 sm:h-24 p-2 rounded-xl border text-left flex flex-col justify-between transition ${badge.border} ${isSelected ? 'ring-2 ring-blue-500' : 'hover:border-blue-500/50'}">
+            <div class="flex items-center justify-between w-full">
+              <span class="text-xs font-bold ${isToday ? 'bg-blue-600 text-white px-1.5 py-0.5 rounded' : 'text-slate-200'}">${dObj.getDate()}</span>
+              <span class="w-2 h-2 rounded-full ${badge.dot}"></span>
+            </div>
+            <div>
+              <p class="text-[10px] sm:text-xs font-medium text-slate-300 truncate">${isAltThursday ? 'Cardio Alt.' : routine.title.split(': ')[1]}</p>
+              <span class="hidden sm:inline-block text-[10px] text-slate-400">${badge.text}</span>
+            </div>
+          </button>
+        `;
+      });
+
+      html += `</div>`;
+      container.innerHTML = html;
+      renderSelectedCalendarDetail();
+    }
+
+    function selectCalendarDate(iso) {
+      state.selectedCalDate = iso;
+      renderCalendar();
+    }
+
+    function renderSelectedCalendarDetail() {
+      const iso = state.selectedCalDate;
+      const dObj = parseLocalDate(iso);
+      const rec = queryOne('SELECT * FROM entrenamientos_diarios WHERE fecha = ?', [iso]);
+      const isAlt = rec && rec.tipo_sesion === 'alternativo';
+      const routine = getRoutineForDate(iso, dObj.getDay());
+
+      document.getElementById('cal-detail-date-label').textContent = formatDisplayDate(iso);
+      document.getElementById('cal-detail-title').textContent = routine.title;
+      document.getElementById('cal-detail-status').value = rec ? rec.estado : 'pendiente';
+      document.getElementById('cal-detail-notes').value = rec ? rec.notas : '';
+
+      // Mostrar opción de sustitución si el día seleccionado en calendario es Jueves
+      const calThuBox = document.getElementById('cal-thursday-switch-box');
+      if (dObj.getDay() === 4) {
+        calThuBox.classList.remove('hidden');
+        document.getElementById('cal-btn-jue-futbol').className = !isAlt
+          ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white'
+          : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:text-white';
+        document.getElementById('cal-btn-jue-alt').className = isAlt
+          ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-600 text-white'
+          : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:text-white';
+      } else {
+        calThuBox.classList.add('hidden');
+      }
+
+      document.getElementById('cal-detail-exercises').innerHTML = routine.exercises.map(ex => `
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
+          <div>
+            <p class="text-sm font-semibold text-white">${ex.name}</p>
+            <p class="text-xs text-blue-400">${ex.sets} serie(s) × ${ex.repsTarget}</p>
+          </div>
+          <span class="text-xs text-slate-500">Programado</span>
+        </div>
+      `).join('');
+    }
+
+    async function ensureWorkoutRowExists(iso, customStatus = null) {
+      const dObj = parseLocalDate(iso);
+      const existing = queryOne('SELECT * FROM entrenamientos_diarios WHERE fecha = ?', [iso]);
+      const routine = getRoutineForDate(iso, dObj.getDay());
+      const user = getUserProfile();
+      const weightKg = user ? toKg(getLatestWeight(user), user.unidad_peso) : 75;
+      const kcal = estimateCalories(routine.type, routine.defaultDuration, 'moderada', weightKg);
+
+      if (!existing) {
+        await runWrite(
+          `INSERT INTO entrenamientos_diarios (fecha, dia_semana, rutina_titulo, estado, duracion_min, intensidad, calorias_estimadas, notas, tipo_sesion)
+           VALUES (?, ?, ?, ?, ?, 'moderada', ?, '', 'normal')`,
+          [iso, dObj.getDay(), routine.title, customStatus || 'pendiente', routine.defaultDuration, kcal]
+        );
+      } else if (customStatus) {
+        await runWrite(`UPDATE entrenamientos_diarios SET estado = ? WHERE fecha = ?`, [customStatus, iso]);
+      }
+    }
+
+    // =========================================================================
+    // SUSTITUCIÓN DE PARTIDO DE FÚTBOL LOS JUEVES (¿HOY NO HAY PARTIDO?)
+    // =========================================================================
+    async function setThursdayModeForDate(iso, mode) {
+      const dObj = parseLocalDate(iso);
+      if (dObj.getDay() !== 4) return;
+
+      const existing = queryOne('SELECT * FROM entrenamientos_diarios WHERE fecha = ?', [iso]);
+      const user = getUserProfile();
+      const weightKg = user ? toKg(getLatestWeight(user), user.unidad_peso) : 75;
+
+      if (mode === 'alternativo') {
+        const kcalAlt = estimateCalories('cardio_moderado', 35, 'moderada', weightKg);
+        if (!existing) {
+          await runWrite(
+            `INSERT INTO entrenamientos_diarios (fecha, dia_semana, rutina_titulo, estado, duracion_min, intensidad, calorias_estimadas, notas, tipo_sesion)
+             VALUES (?, 4, ?, 'pendiente', 35, 'moderada', ?, 'Rutina alternativa sin partido (Cardio moderado)', 'alternativo')`,
+            [iso, THURSDAY_ALT_ROUTINE.title, kcalAlt]
+          );
+        } else {
+          // Si estaba marcado como completado por un partido anterior que no se jugó, se restablece a pendiente para no registrar el partido como completado
+          const nextState = existing.tipo_sesion === 'normal' ? 'pendiente' : existing.estado;
+          await runWrite(
+            `UPDATE entrenamientos_diarios
+             SET rutina_titulo = ?, tipo_sesion = 'alternativo', duracion_min = 35, intensidad = 'moderada', calorias_estimadas = ?, estado = ?
+             WHERE fecha = ?`,
+            [THURSDAY_ALT_ROUTINE.title, kcalAlt, nextState, iso]
+          );
+        }
+        showToast('Sustituido por rutina alternativa moderada (sin partido)');
+      } else {
+        const kcalFut = estimateCalories('futbol', 60, 'moderada', weightKg);
+        if (!existing) {
+          await runWrite(
+            `INSERT INTO entrenamientos_diarios (fecha, dia_semana, rutina_titulo, estado, duracion_min, intensidad, calorias_estimadas, notas, tipo_sesion)
+             VALUES (?, 4, ?, 'pendiente', 60, 'moderada', ?, '', 'normal')`,
+            [iso, ROUTINES[4].title, kcalFut]
+          );
+        } else {
+          const nextState = existing.tipo_sesion === 'alternativo' ? 'pendiente' : existing.estado;
+          await runWrite(
+            `UPDATE entrenamientos_diarios
+             SET rutina_titulo = ?, tipo_sesion = 'normal', duracion_min = 60, intensidad = 'moderada', calorias_estimadas = ?, estado = ?
+             WHERE fecha = ?`,
+            [ROUTINES[4].title, kcalFut, nextState, iso]
+          );
+        }
+        showToast('Modo habitual activado: Partido de fútbol');
+      }
+
+      if (state.activeTab === 'calendario') renderCalendar();
+      if (state.activeTab === 'entrenamientos') renderWorkoutView();
+      renderDashboard();
+    }
+
+    async function updateSelectedDayStatus() {
+      const newStatus = document.getElementById('cal-detail-status').value;
+      await ensureWorkoutRowExists(state.selectedCalDate, newStatus);
+      showToast(`Estado actualizado: ${newStatus}`);
+      renderCalendar();
+      renderDashboard();
+    }
+
+    async function updateSelectedDayNotes() {
+      const notes = document.getElementById('cal-detail-notes').value;
+      await ensureWorkoutRowExists(state.selectedCalDate);
+      await runWrite(`UPDATE entrenamientos_diarios SET notas = ? WHERE fecha = ?`, [notes, state.selectedCalDate]);
+      showToast('Notas guardadas en SQLite');
+    }
+
+    async function deleteWorkoutRecord() {
+      await runWrite(`DELETE FROM entrenamientos_diarios WHERE fecha = ?`, [state.selectedCalDate]);
+      await runWrite(`DELETE FROM series_detalle WHERE fecha = ?`, [state.selectedCalDate]);
+      showToast('Registro eliminado de SQLite');
+      renderCalendar();
+      renderDashboard();
+    }
+
+    function openSelectedDayInWorkout() {
+      state.workoutDate = state.selectedCalDate;
+      state.workoutDayIndex = parseLocalDate(state.selectedCalDate).getDay();
+      switchTab('entrenamientos');
+    }
+
+    // =========================================================================
+    // 8. CONTROL DE EJERCICIOS, SERIES, REPETICIONES Y TEMPORIZADORES
+    // =========================================================================
+    function renderWorkoutView() {
+      document.getElementById('wo-date-picker').value = state.workoutDate;
+      const rec = queryOne('SELECT * FROM entrenamientos_diarios WHERE fecha = ?', [state.workoutDate]);
+      const isAltThursday = state.workoutDayIndex === 4 && rec && rec.tipo_sesion === 'alternativo';
+      const routine = isAltThursday ? THURSDAY_ALT_ROUTINE : ROUTINES[state.workoutDayIndex];
+
+      document.getElementById('wo-status-select').value = rec ? rec.estado : 'pendiente';
+      document.getElementById('wo-routine-title').textContent = routine.title;
+
+      // Tabs Lunes a Domingo
+      const orderDays = [1, 2, 3, 4, 5, 6, 0];
+      document.getElementById('day-selector-tabs').innerHTML = orderDays.map(dIdx => {
+        const r = ROUTINES[dIdx];
+        const active = dIdx === state.workoutDayIndex;
+        return `
+          <button onclick="selectWorkoutDayTab(${dIdx})" class="px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${active ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20' : 'bg-slate-900 text-slate-400 hover:text-white'}">
+            ${r.dayName}
+          </button>
+        `;
+      }).join('');
+
+      // Gestión visual del Jueves: Decisión "¿Hoy no hay partido?", Formulario Fútbol o Formulario Alternativo
+      const thuDecisionCard = document.getElementById('thursday-decision-card');
+      const fbCard = document.getElementById('football-logger-card');
+      const altCard = document.getElementById('thursday-alt-logger-card');
+
+      if (state.workoutDayIndex === 4) {
+        thuDecisionCard.classList.remove('hidden');
+
+        document.getElementById('wo-btn-jue-futbol').className = !isAltThursday
+          ? 'px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white shadow-lg shadow-emerald-600/25 flex items-center gap-2'
+          : 'px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-2';
+
+        document.getElementById('wo-btn-jue-alt').className = isAltThursday
+          ? 'px-4 py-2.5 rounded-xl text-xs font-bold bg-cyan-600 text-white shadow-lg shadow-cyan-600/25 flex items-center gap-2'
+          : 'px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-2';
+
+        if (!isAltThursday) {
+          fbCard.classList.remove('hidden');
+          altCard.classList.add('hidden');
+          document.getElementById('fb-duracion').value = rec ? rec.duracion_min : 60;
+          document.getElementById('fb-intensidad').value = rec ? rec.intensidad : 'moderada';
+          document.getElementById('fb-actividad').value = rec ? rec.notas : '';
+        } else {
+          fbCard.classList.add('hidden');
+          altCard.classList.remove('hidden');
+          const durAlt = rec ? rec.duracion_min : 35;
+          document.getElementById('alt-duracion').value = durAlt;
+          const user = getUserProfile();
+          const weightKg = user ? toKg(getLatestWeight(user), user.unidad_peso) : 75;
+          const estAlt = estimateCalories('cardio_moderado', durAlt, 'moderada', weightKg);
+          document.getElementById('alt-calorias-badge').textContent = `~${estAlt} kcal`;
+        }
+      } else {
+        thuDecisionCard.classList.add('hidden');
+        fbCard.classList.add('hidden');
+        altCard.classList.add('hidden');
+      }
+
+      // Cargar series guardadas en SQLite para esta fecha
+      const savedSets = queryAll('SELECT * FROM series_detalle WHERE fecha = ?', [state.workoutDate]);
+      const setsMap = {};
+      savedSets.forEach(s => {
+        setsMap[`${s.ejercicio_id}_${s.serie_num}`] = s;
+      });
+
+      let totalSets = 0;
+      let completedSets = 0;
+      let totalTargetReps = 0;
+      let completedReps = 0;
+
+      const container = document.getElementById('exercises-list-container');
+      container.innerHTML = routine.exercises.map(ex => {
+        let exCompletedSets = 0;
+        let exDoneReps = 0;
+        const exTargetTotalReps = ex.sets * ex.repsNum;
+
+        let setsRowsHtml = '';
+        for (let s = 1; s <= ex.sets; s++) {
+          totalSets++;
+          totalTargetReps += ex.repsNum;
+          const saved = setsMap[`${ex.id}_${s}`];
+          const isDone = saved ? saved.completada === 1 : false;
+          const repsVal = saved ? saved.reps_realizadas : ex.repsNum;
+
+          if (isDone) {
+            completedSets++;
+            exCompletedSets++;
+            completedReps += repsVal;
+            exDoneReps += repsVal;
+          }
+
+          setsRowsHtml += `
+            <div class="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl border ${isDone ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-950/70 border-slate-800'}">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleSetCompleted('${ex.id}', '${ex.name.replace(/'/g, "\'")}', ${s}, '${ex.repsTarget}', this.checked)" class="w-5 h-5 rounded accent-blue-600 cursor-pointer" />
+                <span class="text-xs font-bold text-slate-300">Serie ${s}</span>
+                <span class="text-[11px] text-slate-500">Objetivo: ${ex.repsTarget}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <label class="text-[11px] text-slate-400">${ex.isTime ? 'Min/Seg:' : 'Reps hechas:'}</label>
+                <input type="number" min="0" max="500" value="${repsVal}" id="reps_${ex.id}_${s}" onchange="updateSetReps('${ex.id}', '${ex.name.replace(/'/g, "\'")}', ${s}, '${ex.repsTarget}', this.value)" class="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center text-white font-bold" />
+              </div>
+            </div>
+          `;
+        }
+
+        const missingSets = ex.sets - exCompletedSets;
+        const missingReps = Math.max(0, exTargetTotalReps - exDoneReps);
+
+        return `
+          <div class="glass-card rounded-2xl p-5">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-base font-bold text-white">${ex.name}</h4>
+                <p class="text-xs text-blue-400 font-medium">${ex.sets} series × ${ex.repsTarget}</p>
+              </div>
+              <div class="flex flex-wrap gap-2 text-xs">
+                <span class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">Series faltantes: <strong class="text-white">${missingSets}</strong></span>
+                <span class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300">${ex.isTime ? 'Tiempo faltante' : 'Reps faltantes'}: <strong class="text-cyan-400">${missingReps}</strong></span>
+              </div>
+            </div>
+
+            <!-- Explicación desplegable -->
+            <details class="mb-4 bg-slate-900/90 border border-slate-800 rounded-xl p-3 text-xs text-slate-300">
+              <summary class="cursor-pointer font-semibold text-blue-300 select-none">ℹ️ Cómo realizar este ejercicio correctamente</summary>
+              <p class="mt-2 leading-relaxed text-slate-400">${ex.howTo}</p>
+            </details>
+
+            <div class="space-y-2">
+              ${setsRowsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const missingTotalSets = totalSets - completedSets;
+      const missingTotalReps = Math.max(0, totalTargetReps - completedReps);
+      document.getElementById('wo-sets-summary').textContent =
+        `Series completadas: ${completedSets} / ${totalSets} (Faltan ${missingTotalSets}) · Reps/Tiempo acumulado: ${completedReps} (Faltan ~${missingTotalReps})`;
+
+      // Calorías estimadas
+      const user = getUserProfile();
+      const weightKg = user ? toKg(getLatestWeight(user), user.unidad_peso) : 75;
+      const dur = rec ? rec.duracion_min : routine.defaultDuration;
+      const inten = rec ? rec.intensidad : 'moderada';
+      const estKcal = estimateCalories(routine.type, dur, inten, weightKg);
+      document.getElementById('wo-est-calories').textContent = `~${estKcal} kcal`;
+    }
+
+    function selectWorkoutDayTab(dayIdx) {
+      state.workoutDayIndex = dayIdx;
+      // Sincronizar la fecha al día correspondiente de la semana de workoutDate
+      const current = parseLocalDate(state.workoutDate);
+      const diff = dayIdx - current.getDay();
+      const target = new Date(current);
+      target.setDate(current.getDate() + diff);
+      const offset = target.getTimezoneOffset();
+      state.workoutDate = new Date(target.getTime() - offset * 60000).toISOString().split('T')[0];
+      renderWorkoutView();
+    }
+
+    function onWorkoutDateChange() {
+      state.workoutDate = document.getElementById('wo-date-picker').value;
+      state.workoutDayIndex = parseLocalDate(state.workoutDate).getDay();
+      renderWorkoutView();
+    }
+
+    async function onWorkoutStatusChange() {
+      const status = document.getElementById('wo-status-select').value;
+      await ensureWorkoutRowExists(state.workoutDate, status);
+      showToast(`Sesión marcada como: ${status}`);
+      renderDashboard();
+    }
+
+    async function toggleSetCompleted(exId, exName, setNum, repsTarget, isChecked) {
+      const repsInput = document.getElementById(`reps_${exId}_${setNum}`);
+      const repsVal = parseInt(repsInput.value, 10) || 0;
+
+      await ensureWorkoutRowExists(state.workoutDate, isChecked ? 'en_progreso' : null);
+      await runWrite(
+        `INSERT INTO series_detalle (fecha, ejercicio_id, ejercicio_nombre, serie_num, reps_objetivo, reps_realizadas, completada)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(fecha, ejercicio_id, serie_num) DO UPDATE SET
+           reps_realizadas = excluded.reps_realizadas,
+           completada = excluded.completada`,
+        [state.workoutDate, exId, exName, setNum, repsTarget, repsVal, isChecked ? 1 : 0]
+      );
+
+      if (isChecked) {
+        startRestTimerAuto();
+        showToast(`Serie ${setNum} guardada en SQLite`);
+      }
+      renderWorkoutView();
+      renderDashboard();
+    }
+
+    async function updateSetReps(exId, exName, setNum, repsTarget, val) {
+      const repsVal = parseInt(val, 10) || 0;
+      const existing = queryOne('SELECT completada FROM series_detalle WHERE fecha=? AND ejercicio_id=? AND serie_num=?', [state.workoutDate, exId, setNum]);
+      const comp = existing ? existing.completada : 0;
+
+      await runWrite(
+        `INSERT INTO series_detalle (fecha, ejercicio_id, ejercicio_nombre, serie_num, reps_objetivo, reps_realizadas, completada)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(fecha, ejercicio_id, serie_num) DO UPDATE SET reps_realizadas = excluded.reps_realizadas`,
+        [state.workoutDate, exId, exName, setNum, repsTarget, repsVal, comp]
+      );
+      showToast('Repeticiones actualizadas');
+      renderWorkoutView();
+    }
+
+    async function markAllWorkoutCompleted() {
+      await ensureWorkoutRowExists(state.workoutDate, 'completado');
+      document.getElementById('wo-status-select').value = 'completado';
+      showToast('¡Entrenamiento completado y guardado!');
+      renderDashboard();
+    }
+
+    async function saveFootballData(markCompleted = false) {
+      const dur = parseInt(document.getElementById('fb-duracion').value, 10) || 60;
+      const inten = document.getElementById('fb-intensidad').value;
+      const act = document.getElementById('fb-actividad').value;
+      const user = getUserProfile();
+      const weightKg = user ? toKg(getLatestWeight(user), user.unidad_peso) : 75;
+      const kcal = estimateCalories('futbol', dur, inten, weightKg);
+
+      await ensureWorkoutRowExists(state.workoutDate, markCompleted ? 'completado' : null);
+      if (markCompleted) {
+        await runWrite(
+          `UPDATE entrenamientos_diarios SET duracion_min=?, intensidad=?, calorias_estimadas=?, notas=?, estado='completado', tipo_sesion='normal', rutina_titulo=? WHERE fecha=?`,
+          [dur, inten, kcal, act, ROUTINES[4].title, state.workoutDate]
+        );
+        showToast('Partido de fútbol confirmado y guardado en SQLite');
+      } else {
+        await runWrite(
+          `UPDATE entrenamientos_diarios SET duracion_min=?, intensidad=?, calorias_estimadas=?, notas=?, tipo_sesion='normal', rutina_titulo=? WHERE fecha=?`,
+          [dur, inten, kcal, act, ROUTINES[4].title, state.workoutDate]
+        );
+        showToast('Datos del partido actualizados');
+      }
+      renderWorkoutView();
+      renderDashboard();
+    }
+
+    async function onAltCardioOptionChange() {
+      const mod = document.getElementById('alt-cardio-modalidad').value;
+      const durInput = document.getElementById('alt-duracion');
+      // Ajustar duración recomendada según modalidad (carrera 15-20m -> ~35m total, caminata rápida 20-25m -> ~40m total)
+      durInput.value = mod === 'caminata_rapida' ? 40 : 35;
+      await saveAltThursdayData(false);
+    }
+
+    async function saveAltThursdayData(markCompleted = false) {
+      const mod = document.getElementById('alt-cardio-modalidad').value;
+      const dur = parseInt(document.getElementById('alt-duracion').value, 10) || 35;
+      const user = getUserProfile();
+      const weightKg = user ? toKg(getLatestWeight(user), user.unidad_peso) : 75;
+      const calType = mod === 'caminata_rapida' ? 'caminata' : 'cardio_moderado';
+      const kcal = estimateCalories(calType, dur, 'moderada', weightKg);
+      const notaMod = mod === 'caminata_rapida'
+        ? 'Rutina alternativa sin partido: Caminata rápida (20-25 min) + calentamiento y movilidad'
+        : 'Rutina alternativa sin partido: Carrera continua suave (15-20 min) + calentamiento y movilidad';
+
+      await ensureWorkoutRowExists(state.workoutDate, markCompleted ? 'completado' : null);
+      if (markCompleted) {
+        await runWrite(
+          `UPDATE entrenamientos_diarios
+           SET rutina_titulo=?, tipo_sesion='alternativo', duracion_min=?, intensidad='moderada', calorias_estimadas=?, notas=?, estado='completado'
+           WHERE fecha=?`,
+          [THURSDAY_ALT_ROUTINE.title, dur, kcal, notaMod, state.workoutDate]
+        );
+        showToast('Rutina alternativa completada y guardada en SQLite');
+      } else {
+        await runWrite(
+          `UPDATE entrenamientos_diarios
+           SET rutina_titulo=?, tipo_sesion='alternativo', duracion_min=?, intensidad='moderada', calorias_estimadas=?, notas=?
+           WHERE fecha=?`,
+          [THURSDAY_ALT_ROUTINE.title, dur, kcal, notaMod, state.workoutDate]
+        );
+        showToast('Duración y calorías estimadas actualizadas');
+      }
+      renderWorkoutView();
+      renderDashboard();
+    }
+
+    // Temporizador de descanso
+    let restSeconds = 90;
+    let restInterval = null;
+
+    function formatTimeMMSS(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function setRestTimer(sec) {
+      clearInterval(restInterval);
+      restInterval = null;
+      restSeconds = sec;
+      document.getElementById('rest-timer-display').textContent = formatTimeMMSS(restSeconds);
+      document.getElementById('btn-rest-toggle').textContent = 'Iniciar';
+    }
+
+    function toggleRestTimer() {
+      const btn = document.getElementById('btn-rest-toggle');
+      if (restInterval) {
+        clearInterval(restInterval);
+        restInterval = null;
+        btn.textContent = 'Reanudar';
+      } else {
+        btn.textContent = 'Pausar';
+        restInterval = setInterval(() => {
+          if (restSeconds > 0) {
+            restSeconds--;
+            document.getElementById('rest-timer-display').textContent = formatTimeMMSS(restSeconds);
+          } else {
+            clearInterval(restInterval);
+            restInterval = null;
+            btn.textContent = 'Iniciar';
+            showToast('⏰ ¡Tiempo de descanso terminado! Siguiente serie');
+          }
+        }, 1000);
+      }
+    }
+
+    function startRestTimerAuto() {
+      setRestTimer(90);
+      toggleRestTimer();
+    }
+
+    function resetRestTimer() {
+      setRestTimer(90);
+    }
+
+    // Cronómetro HIIT Martes (6 intervalos de 20s rápido / 90s recup)
+    let hiitRound = 1;
+    let hiitPhase = 'work';
+    let hiitSec = 20;
+    let hiitInterval = null;
+
+    function updateHiitUI() {
+      document.getElementById('hiit-timer-display').textContent = formatTimeMMSS(hiitSec);
+      const label = document.getElementById('hiit-phase-label');
+      if (hiitPhase === 'work') {
+        label.textContent = `Intervalo ${hiitRound}/6 · RÁPIDO (20s)`;
+        label.className = 'text-xs font-semibold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300';
+      } else {
+        label.textContent = `Intervalo ${hiitRound}/6 · RECUPERACIÓN (90s)`;
+        label.className = 'text-xs font-semibold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300';
+      }
+    }
+
+    function toggleHiitTimer() {
+      const btn = document.getElementById('btn-hiit-toggle');
+      if (hiitInterval) {
+        clearInterval(hiitInterval);
+        hiitInterval = null;
+        btn.textContent = 'Reanudar HIIT';
+      } else {
+        btn.textContent = 'Pausar';
+        hiitInterval = setInterval(() => {
+          if (hiitSec > 1) {
+            hiitSec--;
+            updateHiitUI();
+          } else {
+            if (hiitPhase === 'work') {
+              hiitPhase = 'rest';
+              hiitSec = 90;
+              showToast(`⚡ Intervalo ${hiitRound} completado. Recupera 90s`);
+            } else {
+              if (hiitRound < 6) {
+                hiitRound++;
+                hiitPhase = 'work';
+                hiitSec = 20;
+                showToast(`🔥 ¡Intervalo ${hiitRound}/6! 20s rápidos`);
+              } else {
+                clearInterval(hiitInterval);
+                hiitInterval = null;
+                btn.textContent = 'Iniciar HIIT';
+                showToast('🏆 ¡6 intervalos HIIT completados!');
+              }
+            }
+            updateHiitUI();
+          }
+        }, 1000);
+      }
+    }
+
+    function resetHiitTimer() {
+      clearInterval(hiitInterval);
+      hiitInterval = null;
+      hiitRound = 1;
+      hiitPhase = 'work';
+      hiitSec = 20;
+      document.getElementById('btn-hiit-toggle').textContent = 'Iniciar HIIT';
+      updateHiitUI();
+    }
+
+    // =========================================================================
+    // 9. PROGRESO FÍSICO, NUTRICIÓN Y GRÁFICOS (CHART.JS)
+    // =========================================================================
+    document.getElementById('progress-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fecha = document.getElementById('prog-fecha').value;
+      const peso = parseFloat(document.getElementById('prog-peso').value);
+      const cinturaRaw = document.getElementById('prog-cintura').value;
+      const cintura = cinturaRaw ? parseFloat(cinturaRaw) : null;
+
+      await runWrite(`INSERT INTO progreso_fisico (fecha, peso, cintura) VALUES (?, ?, ?)`, [fecha, peso, cintura]);
+      document.getElementById('prog-peso').value = '';
+      document.getElementById('prog-cintura').value = '';
+      showToast('Medición registrada en SQLite');
+      renderProgressView();
+      renderDashboard();
+    });
+
+    document.getElementById('nutrition-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fecha = document.getElementById('nut-fecha').value;
+      const cal = parseFloat(document.getElementById('nut-calorias').value);
+      const desc = document.getElementById('nut-desc').value.trim();
+
+      await runWrite(`INSERT INTO nutricion_calorias (fecha, calorias_ingeridas, descripcion) VALUES (?, ?, ?)`, [fecha, cal, desc]);
+      document.getElementById('nut-calorias').value = '';
+      document.getElementById('nut-desc').value = '';
+      showToast('Ingesta calórica guardada');
+      renderProgressView();
+    });
+
+    async function deleteProgressEntry(id) {
+      await runWrite(`DELETE FROM progreso_fisico WHERE id = ?`, [id]);
+      showToast('Registro eliminado');
+      renderProgressView();
+      renderDashboard();
+    }
+
+    function renderProgressView() {
+      const user = getUserProfile();
+      if (!user) return;
+      const unit = user.unidad_peso;
+      const today = getTodayISO();
+      document.getElementById('prog-fecha').value = today;
+      document.getElementById('nut-fecha').value = today;
+
+      const currentW = getLatestWeight(user);
+      document.getElementById('stat-peso-inicial').textContent = `${user.peso_inicial} ${unit}`;
+      document.getElementById('stat-peso-actual').textContent = `${currentW} ${unit}`;
+      document.getElementById('stat-peso-objetivo').textContent = `${user.peso_objetivo} ${unit}`;
+
+      calculateCaloriesPreview();
+
+      const intakeToday = queryOne(`SELECT COALESCE(SUM(calorias_ingeridas), 0) as total FROM nutricion_calorias WHERE fecha = ?`, [today]);
+      const burnedToday = queryOne(`SELECT COALESCE(SUM(calorias_estimadas), 0) as total FROM entrenamientos_diarios WHERE fecha = ? AND estado != 'pendiente'`, [today]);
+      const weightKg = toKg(currentW, unit);
+      const bmrEst = Math.round(weightKg * 24);
+      const totalOut = bmrEst + Math.round(burnedToday.total);
+      const diffCal = Math.round(intakeToday.total) - totalOut;
+
+      document.getElementById('balance-calorico-hoy').textContent =
+        intakeToday.total > 0
+          ? `Ingesta: ${Math.round(intakeToday.total)} kcal vs Gasto total est.: ~${totalOut} kcal (${diffCal <= 0 ? 'Déficit est. ' + Math.abs(diffCal) : 'Superávit +' + diffCal} kcal)`
+          : `Sin ingesta registrada hoy · Gasto ejercicio: ${Math.round(burnedToday.total)} kcal`;
+
+      const rows = queryAll('SELECT * FROM progreso_fisico ORDER BY fecha DESC, id DESC');
+      document.getElementById('progress-history-tbody').innerHTML = rows.map(r => {
+        const diff = (r.peso - user.peso_inicial).toFixed(1);
+        return `
+          <tr class="hover:bg-slate-900/50">
+            <td class="py-2.5 px-3 font-medium text-white">${r.fecha}</td>
+            <td class="py-2.5 px-3 text-blue-400 font-bold">${r.peso} ${unit}</td>
+            <td class="py-2.5 px-3 text-slate-300">${r.cintura ? r.cintura + ' cm' : '—'}</td>
+            <td class="py-2.5 px-3 ${diff <= 0 ? 'text-emerald-400' : 'text-amber-400'}">${diff > 0 ? '+' : ''}${diff} ${unit}</td>
+            <td class="py-2.5 px-3 text-right">
+              <button onclick="deleteProgressEntry(${r.id})" class="text-rose-400 hover:text-rose-300 text-xs">Eliminar</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      const chronoRows = [...rows].reverse();
+      const labels = chronoRows.map(r => r.fecha);
+      const weights = chronoRows.map(r => r.peso);
+      const waists = chronoRows.map(r => r.cintura);
+
+      if (weightChartInstance) weightChartInstance.destroy();
+      weightChartInstance = new Chart(document.getElementById('weightChart'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: `Peso (${unit})`,
+              data: weights,
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59, 130, 246, 0.15)',
+              fill: true,
+              tension: 0.35,
+              pointRadius: 4
+            },
+            {
+              label: `Objetivo (${unit})`,
+              data: labels.map(() => user.peso_objetivo),
+              borderColor: '#06b6d4',
+              borderDash: [5, 5],
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.3)' } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.3)' } }
+          }
+        }
+      });
+
+      if (waistChartInstance) waistChartInstance.destroy();
+      waistChartInstance = new Chart(document.getElementById('waistChart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Cintura (cm)',
+            data: waists,
+            backgroundColor: 'rgba(6, 182, 212, 0.5)',
+            borderColor: '#06b6d4',
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.3)' } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.3)' } }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 10. PERFIL, EXPORTACIÓN/IMPORTACIÓN Y CONSOLA SQL
+    // =========================================================================
+    function renderProfileView() {
+      const user = getUserProfile();
+      if (!user) return;
+      document.getElementById('prof-nombre').value = user.nombre;
+      document.getElementById('prof-edad').value = user.edad;
+      document.getElementById('prof-estatura').value = user.estatura;
+      document.getElementById('prof-unidad').value = user.unidad_peso;
+      document.getElementById('prof-peso-ini').value = user.peso_inicial;
+      document.getElementById('prof-peso-obj').value = user.peso_objetivo;
+      document.getElementById('prof-fecha').value = user.fecha_inicio;
+    }
+
+    function exportSQLiteBinary() {
+      const binaryArray = db.export();
+      const blob = new Blob([binaryArray], { type: 'application/x-sqlite3' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `fittrack_backup_${getTodayISO()}.sqlite`;
+      a.click();
+      showToast('Archivo .sqlite exportado');
+    }
+
+    function exportJSONBackup() {
+      const data = {
+        exportedAt: new Date().toISOString(),
+        usuario: queryAll('SELECT * FROM usuario'),
+        entrenamientos_diarios: queryAll('SELECT * FROM entrenamientos_diarios'),
+        series_detalle: queryAll('SELECT * FROM series_detalle'),
+        progreso_fisico: queryAll('SELECT * FROM progreso_fisico'),
+        nutricion_calorias: queryAll('SELECT * FROM nutricion_calorias')
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `fittrack_backup_${getTodayISO()}.json`;
+      a.click();
+      showToast('Respaldo .json exportado');
+    }
+
+    async function importBackupFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      if (file.name.endsWith('.json')) {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        db.run('DELETE FROM usuario; DELETE FROM entrenamientos_diarios; DELETE FROM series_detalle; DELETE FROM progreso_fisico; DELETE FROM nutricion_calorias;');
+        if (data.usuario) {
+          for (const u of data.usuario) {
+            db.run('INSERT INTO usuario VALUES (?,?,?,?,?,?,?,?)', [u.id, u.nombre, u.edad, u.peso_inicial, u.estatura, u.peso_objetivo, u.unidad_peso, u.fecha_inicio]);
+          }
+        }
+        if (data.entrenamientos_diarios) {
+          for (const e of data.entrenamientos_diarios) {
+            db.run('INSERT INTO entrenamientos_diarios VALUES (?,?,?,?,?,?,?,?,?)', [e.fecha, e.dia_semana, e.rutina_titulo, e.estado, e.duracion_min, e.intensidad, e.calorias_estimadas, e.notas, e.tipo_sesion || 'normal']);
+          }
+        }
+        if (data.series_detalle) {
+          for (const s of data.series_detalle) {
+            db.run('INSERT INTO series_detalle (fecha, ejercicio_id, ejercicio_nombre, serie_num, reps_objetivo, reps_realizadas, completada) VALUES (?,?,?,?,?,?,?)', [s.fecha, s.ejercicio_id, s.ejercicio_nombre, s.serie_num, s.reps_objetivo, s.reps_realizadas, s.completada]);
+          }
+        }
+        if (data.progreso_fisico) {
+          for (const p of data.progreso_fisico) {
+            db.run('INSERT INTO progreso_fisico (fecha, peso, cintura) VALUES (?,?,?)', [p.fecha, p.peso, p.cintura]);
+          }
+        }
+        if (data.nutricion_calorias) {
+          for (const n of data.nutricion_calorias) {
+            db.run('INSERT INTO nutricion_calorias (fecha, calorias_ingeridas, descripcion) VALUES (?,?,?)', [n.fecha, n.calorias_ingeridas, n.descripcion]);
+          }
+        }
+        await persistSQLiteToIndexedDB();
+        showToast('Respaldo JSON restaurado en SQLite');
+        refreshAllUI();
+      } else {
+        const buf = await file.arrayBuffer();
+        db = new SQL.Database(new Uint8Array(buf));
+        createSchema();
+        await persistSQLiteToIndexedDB();
+        showToast('Base de datos .sqlite restaurada');
+        refreshAllUI();
+      }
+    }
+
+    async function resetAllDatabase() {
+      if (!confirm('¿Seguro que deseas borrar todos los datos de SQLite y reiniciar desde cero?')) return;
+      db = new SQL.Database();
+      createSchema();
+      await persistSQLiteToIndexedDB();
+      location.reload();
+    }
+
+    function runQuickSQL(sql) {
+      document.getElementById('sql-console-input').value = sql;
+      executeCustomSQL();
+    }
+
+    function executeCustomSQL() {
+      const sql = document.getElementById('sql-console-input').value;
+      const out = document.getElementById('sql-console-output');
+      try {
+        const res = db.exec(sql);
+        out.textContent = res.length ? JSON.stringify(res, null, 2) : 'Consulta ejecutada correctamente (0 filas devueltas).';
+      } catch (err) {
+        out.textContent = 'Error SQL: ' + err.message;
+      }
+    }
+
+    function downloadReadmeFile() {
+      const readme = `# FitTrack — Sistema Personal de Entrenamiento Físico (6 Meses)
+
+Aplicación web progresiva (PWA) para la planificación, registro y seguimiento de entrenamientos físicos, control de series/repeticiones, cálculo energético y evolución corporal a 6 meses.
+
+## Características Principales
+- **Base de Datos SQLite Real en el Navegador:** Implementada con \`sql.js\` (SQLite compilado a WebAssembly) y sincronizada automáticamente con **IndexedDB** para persistencia total entre sesiones sin depender de almacenamiento temporal en servidor.
+- **Operaciones CRUD Completas:** Creación, lectura, actualización y eliminación de perfil, sesiones diarias, series individuales, mediciones corporales e ingesta calórica.
+- **Calendario Interactivo:** Vistas mensual y semanal con estados (\`Pendiente\`, \`En progreso\`, \`Completado\`), notas y edición directa.
+- **Plan Semanal Estructurado (Lunes a Domingo) + Sustitución de Jueves:** Incluye explicación técnica por ejercicio, control de series/repeticiones restantes, temporizador de descanso, cronómetro HIIT (6×20s/90s), registro específico de partidos de fútbol y opción **"¿Hoy no hay partido?"** para sustituir el fútbol por cardio moderado sin sobrecargar las piernas.
+- **Progreso Físico y Calorías:** Gráficos interactivos con Chart.js, etapas mensuales (Mes 1 a Mes 6) y exportación/importación de copias de seguridad (\`.sqlite\` y \`.json\`).
+
+## Despliegue en Vercel
+1. Sube este repositorio a GitHub.
+2. Importa el proyecto en [Vercel](https://vercel.com).
+3. Despliega directamente como sitio estático (sin necesidad de backend externo).
+`;
+      const blob = new Blob([readme], { type: 'text/markdown' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'README.md';
+      a.click();
+      showToast('README.md descargado');
+    }
+
+    // =========================================================================
+    // 11. REGISTRO SERVICE WORKER PWA E INICIALIZACIÓN
+    // =========================================================================
+    function setupPWA() {
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    }
+
+    function refreshAllUI() {
+      const user = getUserProfile();
+      if (!user) {
+        document.getElementById('ob-fecha').value = getTodayISO();
+        document.getElementById('onboarding-modal').classList.remove('hidden');
+        return;
+      }
+      renderDashboard();
+      if (state.activeTab === 'calendario') renderCalendar();
+      if (state.activeTab === 'entrenamientos') renderWorkoutView();
+      if (state.activeTab === 'progreso') renderProgressView();
+      if (state.activeTab === 'perfil') renderProfileView();
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      setupPWA();
+      await initDatabase();
+      refreshAllUI();
+      switchTab('inicio');
+    });
+  </script>
+</body>
+</html>
